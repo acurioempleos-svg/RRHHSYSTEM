@@ -303,7 +303,7 @@ footer svg{ height:22px; width:auto; opacity:.85; }
 .ht td.x{ width:70px; border:0; background:#fff; }
 .ht tfoot td{ background:#DDEBF7; font-weight:700; padding:8px 4px; color:var(--navy); }
 .ht tfoot td.l{ text-align:right; font-family:var(--font-display); letter-spacing:.8px; font-weight:400; }
-.s-x{ background:#D4EDDA; } .ht td input[data-c]{ min-width:116px; } .s-f{ background:#D9D9D9; } .s-v{ background:#DDEBF7; } .s-b{ background:#F8D7E3; } .s-e{ background:#CFE2F3; } .s-l{ background:#EAD1DC; } .s-m{ background:#FFF2CC; } .s-d{ background:#FCE4D6; } .s-c{ background:#E2D9F3; }
+.s-ex{ background:#FFD6A5; } .s-x{ background:#D4EDDA; } .ht td input[data-c]{ min-width:116px; } .s-f{ background:#D9D9D9; } .s-v{ background:#DDEBF7; } .s-b{ background:#F8D7E3; } .s-e{ background:#CFE2F3; } .s-l{ background:#EAD1DC; } .s-m{ background:#FFF2CC; } .s-d{ background:#FCE4D6; } .s-c{ background:#E2D9F3; }
 .ref{ display:flex; gap:6px 16px; flex-wrap:wrap; padding:10px 14px; font-size:12px; border-top:2px solid var(--navy); }
 .ref b{ font-family:var(--font-display); font-weight:400; letter-spacing:.8px; }
 .ref i{ display:inline-block; width:13px; height:13px; border:1px solid #888; margin-right:5px; vertical-align:-2px; }
@@ -385,7 +385,17 @@ html.hfull-on{ overflow:hidden; }
 }
 </style>
 
-<script>window.__ALL=['palermo','belgrano','bulnes','caseros','lamar','tanta'];window.__MK=(function(){try{var k=localStorage.getItem('barra-marca');return k==='lamar'||k==='tanta'?k:'barra';}catch(e){return 'barra';}})();window.__BR={barra:['palermo','belgrano','bulnes','caseros'],lamar:['lamar'],tanta:['tanta']}[window.__MK];window.__inBr=function(i){return window.__BR.indexOf(window.__ALL[i])>=0;};</script>
+<script>window.__ALL=['palermo','belgrano','bulnes','caseros','lamar','tanta'];window.__MK=(function(){try{var k=localStorage.getItem('barra-marca');return k==='lamar'||k==='tanta'?k:'barra';}catch(e){return 'barra';}})();window.__BR={barra:['palermo','belgrano','bulnes','caseros'],lamar:['lamar'],tanta:['tanta']}[window.__MK];window.__inBr=function(i){return window.__BR.indexOf(window.__ALL[i])>=0;};
+/* Hs extras: pasadas las 8 hs del día, cada hora COMPLETA de más cuenta como extra. */
+window.__hx={
+  LIM:480,
+  plan:function(v){v=String(v||'').toUpperCase().trim();if(!v||/^(FRANCO$|VACACIONES$|CUMPLE|ESTUDIO|LICENCIA)/.test(v))return null;
+    var tot=0;v.split('/').forEach(function(p){if(tot===null)return;var m=/(\d{1,2})(?:[:.](\d{2}))?\D+(\d{1,2})(?:[:.](\d{2}))?/.exec(p);
+      if(!m){tot=null;return;}var a=+m[1]*60+(+m[2]||0),b=+m[3]*60+(+m[4]||0);if(b<=a)b+=1440;tot+=b-a;});return tot;},
+  extra:function(min){return min==null?0:Math.max(0,Math.floor((min-480)/60))*60;},
+  has:function(v){return window.__hx.extra(window.__hx.plan(v))>0;},
+  fmt:function(m){m=Math.max(0,Math.round(m));return Math.floor(m/60)+':'+('0'+(m%60)).slice(-2);}
+};</script>
 <div id="page-barra" class="page active theme-barra">
   <div class="wrap">
     <div class="navbar">
@@ -751,7 +761,18 @@ td.avn .av{margin-right:8px}
     var str=Object.keys(p).sort().map(function(k){return k+'='+p[k];}).join('&')+secret;
     return hx(new Uint8Array(await crypto.subtle.digest('SHA-1',te(str))));
   }
-  async function bajar(){
+  /* Varios módulos piden la base a la vez (Visor, informes, fichadas...). Se reutiliza la última descarga por 8 s en vez de bajar y descifrar todo de nuevo.
+     Cada quien recibe su propia copia. Las lecturas que van a modificar y guardar (mutar) siempre piden la versión fresca. */
+  var _bjP=null,_bjT=0;
+  function clonar(x){ return typeof structuredClone==='function'?structuredClone(x):JSON.parse(JSON.stringify(x)); }
+  function bajar(fresco){
+    if(!fresco&&_bjP&&Date.now()-_bjT<8000) return _bjP.then(function(x){ return x?clonar(x):x; });
+    var p=bajar0(); _bjT=Date.now();
+    var q=p.then(function(x){ return x?clonar(x):x; }); q.catch(function(){}); _bjP=q;
+    p.catch(function(){ if(_bjP===q) _bjP=null; });
+    return p;
+  }
+  async function bajar0(){
     var c=CL(), r=await fetch('https://res.cloudinary.com/'+encodeURIComponent(c.cloud)+'/raw/upload/'+BASE_FILE+'?_='+Date.now(),{cache:'no-store'});
     if(r.status===404) return null;
     if(!r.ok) throw new Error('No se pudo conectar con la base compartida (HTTP '+r.status+').');
@@ -762,6 +783,7 @@ td.avn .av{margin-right:8px}
     }catch(e){ throw new Error('La base compartida no se pudo descifrar (clave incorrecta o datos dañados).'); }
   }
   async function subir(d){
+    _bjP=null;
     var c=CL(); if(!window.crypto||!crypto.subtle) throw new Error('El navegador no permite cifrar (abrí la página desde https).');
     d.rev=(d.rev||0)+1; d.at=Date.now();
     var iv=crypto.getRandomValues(new Uint8Array(12)), ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},await bkey(c.clave),te(JSON.stringify(d))));
@@ -776,8 +798,8 @@ td.avn .av{margin-right:8px}
   function nueva(){
     var c=window.__ciclo; return {v:2,rev:0,sec:rnd(12),workers:{},faces:{},users:JSON.parse(JSON.stringify(window.__auth.getUsers())),hor:c.getHor()||{},sem:c.getSem()||null,geo:{},ll:[]};
   }
-  async function leer(){
-    var d=await bajar();
+  async function leer(fresco){
+    var d=await bajar(fresco);
     if(!d){
       if(LAST) d=JSON.parse(JSON.stringify(LAST.d));
       else { if(!esAdmin()&&!B.adm) throw new Error('La base compartida todavía no está creada. Pedile al administrador que abra la página una vez.'); d=nueva(); await subir(d); }
@@ -789,7 +811,7 @@ td.avn .av{margin-right:8px}
   /* lee, modifica y guarda (si el cambio no quedó como se esperaba, reintenta) */
   async function mutar(fn,ok){
     for(var i=0;i<4;i++){
-      var d=await leer(); fn(d);
+      var d=await leer(true); fn(d);
       if(ok&&!ok(d)){ await sleep(400+Math.random()*900); continue; }
       await subir(d); return d;
     }
@@ -966,7 +988,7 @@ td.avn .av{margin-right:8px}
   function ff(ts){ var d=new Date(ts); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
   /* registrar entrada / salida de una persona ya identificada por la cara */
   async function ficharPersona(w,mx){
-    var d=await leer(), ks=Object.keys(d.geo);
+    var d=await leer(true), ks=Object.keys(d.geo);
     if(!ks.length) throw new Error('Todavía no hay ubicaciones de locales cargadas. Avisale al administrador.');
     var q=await pos(), acc=Math.min(q.coords.accuracy||0,100), best=null;
     ks.forEach(function(k){ var g=d.geo[k], m=dist(g.lat,g.lng,q.coords.latitude,q.coords.longitude); if(m-acc<=RADIO&&(!best||m<best.m)) best={l:k,m:m}; });
@@ -2133,7 +2155,7 @@ td.avn .av{margin-right:8px}
 
   function cls(v){
     v=String(v||'').trim().toUpperCase();
-    if(v==='FRANCO') return 's-f'; if(v==='VACACIONES') return 's-v'; if(/^CUMPLE/.test(v)) return 's-b'; if(/^ESTUDIO/.test(v)) return 's-e'; if(/^LICENCIA/.test(v)) return 's-l'; if(v.indexOf('/')>=0) return 's-x';
+    if(v==='FRANCO') return 's-f'; if(v==='VACACIONES') return 's-v'; if(/^CUMPLE/.test(v)) return 's-b'; if(/^ESTUDIO/.test(v)) return 's-e'; if(/^LICENCIA/.test(v)) return 's-l'; if(window.__hx.has(v)) return 's-ex'; if(v.indexOf('/')>=0) return 's-x';
     var m=/^(\d{1,2})/.exec(v); if(!m) return '';
     var h=+m[1]; return h<=10?'s-m':(h<=16?'s-d':'s-c');
   }
@@ -2206,9 +2228,9 @@ td.avn .av{margin-right:8px}
     if(!rows) rows='<tr><td colspan="'+(cols.length+4)+'" style="padding:22px;font-style:italic;opacity:.7">'+(visibles(d).length?'Nadie con horario cargado para este día.':'Todavía no hay colaboradores cargados en este sector.')+'</td></tr>';
     var t=totales(d);
     var foot=H.vista==='col'?'':'<tfoot><tr><td class="l" colspan="3">PRESENTES / DÍA</td>'+cols.map(function(i){ return '<td data-tot="'+i+'">'+t[i]+'</td>'; }).join('')+(ed?'<td></td>':'')+'</tr></tfoot>';
-    var ref='<div class="ref"><b>Referencias:</b><span><i class="s-m"></i>Turno mañana (inicio ≤10 hs)</span><span><i class="s-d"></i>Turno mediodía (inicio 11-16 hs)</span><span><i class="s-c"></i>Turno cierre (inicio ≥17 hs)</span><span><i class="s-x"></i>Cortado (dos tramos separados con /)</span><span><i class="s-f"></i>Franco</span><span><i class="s-v"></i>Vacaciones</span><span><i class="s-b"></i>Cumpleaños</span><span><i class=\"s-e\"></i>Estudio</span><span><i class=\"s-l\"></i>Licencia</span></div>';
+    var ref='<div class="ref"><b>Referencias:</b><span><i class="s-m"></i>Turno mañana (inicio ≤10 hs)</span><span><i class="s-d"></i>Turno mediodía (inicio 11-16 hs)</span><span><i class="s-c"></i>Turno cierre (inicio ≥17 hs)</span><span><i class="s-x"></i>Cortado (dos tramos separados con /)</span><span><i class="s-ex"></i>Más de 8 hs: hs extras (cada hora completa de más)</span><span><i class="s-f"></i>Franco</span><span><i class="s-v"></i>Vacaciones</span><span><i class="s-b"></i>Cumpleaños</span><span><i class=\"s-e\"></i>Estudio</span><span><i class=\"s-l\"></i>Licencia</span></div>';
     var add=ed?'<div class="hadd" style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="dl-btn alt" data-add>+ AGREGAR COLABORADOR</button><button type="button" class="dl-btn alt" data-copy>'+(H.armCopy?'¿SEGURO? REEMPLAZA LOS HORARIOS DE ESTA SEMANA':'⧉ COPIAR SEMANA ANTERIOR ('+fmtC(prevLunes())+')')+'</button></div>':'';
-    el.innerHTML='<div class="hwrap"><div class="htit">Localizador — '+nombreLoc()+' · '+(H.area==='cocina'?'Cocina':'Salón')+'</div>'+(ed?'<p class="hint" style="padding:8px 14px 0;margin:0">Escribí los horarios a mano (ej. 9 A 17, 17 A CIERRE, FRANCO, VACACIONES, ESTUDIO, LICENCIA, CUMPLEAÑOS). Cortado: separá los dos tramos con una barra, ej. 9 A 14 / 18 A 22.</p>':'')+'<div class="ht"><table><thead><tr>'+th+'</tr></thead><tbody>'+rows+'</tbody>'+foot+'</table></div>'+add+ref+'</div>';
+    el.innerHTML='<div class="hwrap"><div class="htit">Localizador — '+nombreLoc()+' · '+(H.area==='cocina'?'Cocina':'Salón')+'</div>'+(ed?'<p class="hint" style="padding:8px 14px 0;margin:0">Escribí los horarios a mano (ej. 9 A 17, 17 A CIERRE, FRANCO, VACACIONES, ESTUDIO, LICENCIA, CUMPLEAÑOS). Cortado: separá los dos tramos con una barra, ej. 9 A 14 / 18 A 22. Si las horas del día pasan de 8, cada hora completa de más se cuenta sola como hs extra aprobada (ej. 9 A 19 = 2 hs extras) y la celda se pinta de naranja.</p>':'')+'<div class="ht"><table><thead><tr>'+th+'</tr></thead><tbody>'+rows+'</tbody>'+foot+'</table></div>'+add+ref+'</div>';
   }
   function avisos(){
     $('h-avisos').innerHTML=(H.info?'<div class="aviso">'+esc(H.info)+'</div>':'')+(H.msg?'<div class="aviso err">'+esc(H.msg)+'</div>':'')+(H.loaded&&!H.w?'<div class="aviso">Solo lectura: en esta vista no podés cambiar los horarios.</div>':'');
@@ -2299,7 +2321,7 @@ td.avn .av{margin-right:8px}
     Ht+=40;
     var cv=document.createElement('canvas'); cv.width=W*SC; cv.height=Ht*SC;
     var x=cv.getContext('2d'); x.scale(SC,SC); x.textBaseline='middle';
-    var COL={'s-x':'#D4EDDA','s-f':'#D9D9D9','s-v':'#DDEBF7','s-b':'#F8D7E3','s-e':'#CFE2F3','s-l':'#EAD1DC','s-m':'#FFF2CC','s-d':'#FCE4D6','s-c':'#E2D9F3'};
+    var COL={'s-ex':'#FFD6A5','s-x':'#D4EDDA','s-f':'#D9D9D9','s-v':'#DDEBF7','s-b':'#F8D7E3','s-e':'#CFE2F3','s-l':'#EAD1DC','s-m':'#FFF2CC','s-d':'#FCE4D6','s-c':'#E2D9F3'};
     function ajust(tx,mw){ tx=String(tx); if(x.measureText(tx).width<=mw) return tx; while(tx.length>1&&x.measureText(tx+'…').width>mw) tx=tx.slice(0,-1); return tx+'…'; }
     function cell(cx,cy,w,h,bg,txt,al,font,col){
       x.fillStyle=bg; x.fillRect(cx,cy,w,h); x.strokeStyle='#cfd4da'; x.lineWidth=1; x.strokeRect(cx+.5,cy+.5,w-1,h-1);
@@ -2336,7 +2358,7 @@ td.avn .av{margin-right:8px}
       for(var j=0;j<7;j++){ cell(tx,y,cD,rh,'#DDEBF7',String(g.filas.filter(function(r){ return pres(r.d[j]); }).length),'center','bold 14px "DM Sans", sans-serif'); tx+=cD; }
       y+=rh+gap;
     });
-    var lg=[['#FFF2CC','Mañana (inicio ≤10 hs)'],['#FCE4D6','Mediodía (11-16 hs)'],['#E2D9F3','Cierre (≥17 hs)'],['#D4EDDA','Cortado'],['#D9D9D9','Franco'],['#DDEBF7','Vacaciones'],['#F8D7E3','Cumpleaños'],['#CFE2F3','Estudio'],['#EAD1DC','Licencia']], lx=PAD;
+    var lg=[['#FFF2CC','Mañana (inicio ≤10 hs)'],['#FCE4D6','Mediodía (11-16 hs)'],['#E2D9F3','Cierre (≥17 hs)'],['#D4EDDA','Cortado'],['#FFD6A5','Más de 8 hs (hs extras)'],['#D9D9D9','Franco'],['#DDEBF7','Vacaciones'],['#F8D7E3','Cumpleaños'],['#CFE2F3','Estudio'],['#EAD1DC','Licencia']], lx=PAD;
     lg.forEach(function(l){
       x.fillStyle=l[0]; x.fillRect(lx,y+6,14,14); x.strokeStyle='#888'; x.strokeRect(lx+.5,y+6.5,13,13);
       x.fillStyle='#0B2E4F'; x.font='12px "DM Sans", sans-serif'; x.textAlign='left'; x.fillText(l[1],lx+20,y+14);
@@ -2582,8 +2604,84 @@ td.avn .av{margin-right:8px}
     var prev=p.value; p.innerHTML=fxOpts(); if(prev&&[].some.call(p.options,function(o){return o.value===prev;})) p.value=prev;
     var r=fxLista(); tb.innerHTML=fxRows(r.lst); if(c) c.textContent=fxCnt(r);
   }
+
+  /* ===== Hs Extras: pasadas las 8 hs, cada hora completa de más. Aprobadas = surgen de Horarios. Detectadas = surgen de fichadas y esperan aprobación ===== */
+  var hxMsg='', hxD='', hxH='';
+  function hxRango(){var t=new Date(),y=t.getFullYear(),m=t.getMonth();if(t.getDate()<=20)m-=1;return [fday(new Date(y,m,21)),fday(new Date(y,m+1,20))];}
+  function hxFmt(ts){var d=new Date(ts);return pad(d.getHours())+':'+pad(d.getMinutes());}
+  function hxDmy(f){var p=String(f).split('-');return p[2]+'/'+p[1];}
+  function hxMin(m){return window.__hx.fmt(m)+' hs';}
+  function hxDetectadas(){
+    var out=[], by={}, dia={}, ll=((D&&D.ll)||[]).slice().sort(function(a,b){return a.ts-b.ts;});
+    ll.forEach(function(x){(by[x.id]=by[x.id]||[]).push(x);});
+    Object.keys(by).forEach(function(id){var a=by[id];
+      for(var i=0;i<a.length-1;i++){
+        var en=a[i], nx=a[i+1]; if(en.t==='s'||nx.t!=='s'||en.aut||nx.aut) continue;
+        var k=id+'|'+en.f, o=dia[k]=dia[k]||{k:k,id:id,n:en.n,l:en.l,f:en.f,w:0,e:0,ts:en.ts};
+        o.w+=Math.round((nx.ts-en.ts)/6e4); o.e=nx.ts;
+      }});
+    Object.keys(dia).forEach(function(k){var o=dia[k], real=window.__hx.extra(o.w); if(real<=0) return;
+      var tr=(window.__tramosAbs?window.__tramosAbs(o.n,o.ts):[]).filter(function(x){return fday(new Date(x.s))===o.f;}), pl=0;
+      tr.forEach(function(x){if(pl===null)return; if(x.e==null)pl=null; else pl+=Math.round((x.e-x.s)/6e4);});
+      if(!tr.length) pl=null;
+      var apr=window.__hx.extra(pl), det=real-apr; if(det<=0) return;
+      var rec=((D&&D.hex)||{})[k];
+      out.push({k:k,id:o.id,n:o.n,l:o.l,f:o.f,w:o.w,pl:pl,e:o.e,min:(rec&&rec.est==='ok'&&rec.min)?rec.min:det,st:rec?rec.est:'pend'});
+    });
+    return out.sort(function(a,b){return a.f<b.f?1:a.f>b.f?-1:String(a.n).localeCompare(String(b.n),'es');});
+  }
+  function hxDeHorarios(hasta){
+    var out=[], src={}, d=D||{};
+    Object.keys(d.horh||{}).forEach(function(k){src[k]=d.horh[k];});
+    if(d.sem&&d.sem.lunes) Object.keys(d.hor||{}).forEach(function(l){var f=(d.hor[l]||{}).filas;if(Array.isArray(f))src[l+'|'+d.sem.lunes]=f;});
+    Object.keys(src).forEach(function(k){var pp=k.split('|'),l=pp[0],lu=pp[1];if(!Array.isArray(src[k])||!/^\d{4}-\d\d-\d\d$/.test(lu||''))return;
+      src[k].forEach(function(r){if(!r||!String(r.c||'').trim())return;
+        for(var di=0;di<7;di++){var v=(r.d||[])[di];if(!window.__hx.has(v))continue;
+          var q=lu.split('-'),f=fday(new Date(+q[0],+q[1]-1,+q[2]+di)); if(f>hasta)continue;
+          out.push({n:r.c,l:l,f:f,min:window.__hx.extra(window.__hx.plan(v)),t:String(v).toUpperCase()});}});});
+    return out;
+  }
+  function hxEdit(fn,ok){hxMsg='Guardando…';hexPaint(true);
+    __bin.mutar(function(d){d.hex=d.hex||{};fn(d);}).then(function(d){D=d;hxMsg=ok;hexPaint(true);}).catch(function(e){hxMsg='No se pudo guardar: '+(e.message||'error');hexPaint(true);});}
+  function hexPaint(force){
+    if(!ADM) return; var v=document.getElementById('v-lleg'); if(!v) return;
+    var el=document.getElementById('fx-hex');
+    if(!el){
+      el=document.createElement('section'); el.id='fx-hex'; el.className='fx adm'; v.appendChild(el);
+      el.addEventListener('change',function(e){if(e.target.id==='hx-d'||e.target.id==='hx-h'){if(/^\d{4}-\d\d-\d\d$/.test(e.target.value)){if(e.target.id==='hx-d')hxD=e.target.value;else hxH=e.target.value;hexPaint(true);}}});
+      el.addEventListener('click',function(e){
+        var b=e.target.closest('[data-hx]'); if(!b) return; var a=b.getAttribute('data-hx'), k=b.getAttribute('data-k');
+        if(a==='undo'){hxEdit(function(d){delete d.hex[k];},'Vuelve a quedar pendiente.');return;}
+        var r=hxDetectadas().filter(function(x){return x.k===k;})[0]; if(!r){hxMsg='Esa fichada ya no está disponible.';hexPaint(true);return;}
+        hxEdit(function(d){d.hex[k]={id:r.id,n:r.n,l:r.l,f:r.f,min:r.min,w:r.w,e:r.e,est:a==='ok'?'ok':'no',by:U.usuario||'admin',t:Date.now()};},a==='ok'?'Hs extras aprobadas.':'Hs extras rechazadas.');
+      });
+    }
+    var rg=hxRango(), desde=hxD||rg[0], hasta=hxH||rg[1], hoy=fday();
+    var det=hxDetectadas(), hor=hxDeHorarios(hoy).filter(function(x){return x.f>=desde&&x.f<=hasta;});
+    var pend=det.filter(function(x){return x.st==='pend'&&x.f>=desde&&x.f<=hasta;}), apr=det.filter(function(x){return x.st==='ok'&&x.f>=desde&&x.f<=hasta;}), rech=det.filter(function(x){return x.st==='no'&&x.f>=desde&&x.f<=hasta;});
+    var kd={}; det.forEach(function(x){kd[x.k]=1;});
+    Object.keys((D&&D.hex)||{}).forEach(function(k){var r=D.hex[k]; if(kd[k]||r.est!=='ok'||r.f<desde||r.f>hasta)return; apr.push({k:k,n:r.n,l:r.l,f:r.f,min:r.min,w:r.w,e:r.e,st:'ok',rec:r});});
+    var sig=JSON.stringify([pend.map(function(x){return x.k+x.min;}),apr.length,rech.length,hor.length,desde,hasta,hxMsg]);
+    if(!force&&(el.__sig===sig||(el.__sig&&el.contains(document.activeElement)))) return; el.__sig=sig;
+    var tot={};
+    function suma(n,l,m){var k=l+'|'+n;(tot[k]=tot[k]||{n:n,l:l,m:0}).m+=m;}
+    hor.forEach(function(x){suma(x.n,x.l,x.min);}); apr.forEach(function(x){suma(x.n,x.l,x.min);});
+    var lt=Object.keys(tot).map(function(k){return tot[k];}).sort(function(a,b){return String(a.n).localeCompare(String(b.n),'es');});
+    var NL=function(l){var i=LK.indexOf(l);return i>=0?NM[i]:l;};
+    function rows(a,fn,cols,vacio){return a.length?a.map(fn).join(''):'<tr><td colspan="'+cols+'" class="rs-n">'+(vacio||'Nada por acá.')+'</td></tr>';}
+    el.innerHTML='<h3>Hs Extras</h3><p class="hint">Pasadas las 8 hs del día, cada hora <b>completa</b> de más es una hora extra (8:59 = 0, 9:00 = 1). Las <b>aprobadas</b> surgen de Horarios: si el turno cargado pasa de 8 hs, ya cuentan (ej. 9 A 19 = 2 hs). Las <b>detectadas</b> surgen de las fichadas: horas trabajadas de más que no están en Horarios, y quedan pendientes hasta que las apruebes. Las fichadas completadas por el sistema no se usan. Los turnos con CIERRE no tienen horas planificadas, así que lo que pase de 8 hs queda pendiente de aprobación.</p>'+
+      (hxMsg?'<div class="msg '+(/^No se|^Esa/.test(hxMsg)?'e':'o')+'" role="status">'+esc(hxMsg)+'</div>':'')+
+      '<form class="frm" onsubmit="return false"><div><label for="hx-d">Desde</label><input id="hx-d" type="date" value="'+desde+'"></div><div><label for="hx-h">Hasta</label><input id="hx-h" type="date" value="'+hasta+'"></div></form>'+
+      '<h4>Pendientes de aprobación ('+pend.length+')</h4><div class="w"><table><thead><tr><th>Fecha</th><th>Colaborador</th><th>Local</th><th>Planificado</th><th>Trabajó</th><th>Extra</th><th></th></tr></thead><tbody>'+
+      rows(pend,function(x){return '<tr class="autr"><td>'+hxDmy(x.f)+'</td><td class="b">'+esc(x.n)+'</td><td>'+esc(NL(x.l))+'</td><td>'+(x.pl==null?'CIERRE / sin horario':hxMin(x.pl))+'</td><td>'+hxMin(x.w)+' (salió '+hxFmt(x.e)+')</td><td class="b r">'+hxMin(x.min)+'</td><td><button type="button" class="dl-btn s" data-hx="ok" data-k="'+esc(x.k)+'">APROBAR</button><button type="button" class="dl-btn alt s" data-hx="no" data-k="'+esc(x.k)+'">RECHAZAR</button></td></tr>';},7)+'</tbody></table></div>'+
+      '<h4>Aprobadas</h4><div class="w"><table><thead><tr><th>Fecha</th><th>Colaborador</th><th>Local</th><th>Turno / trabajó</th><th>Extra</th><th>Origen</th></tr></thead><tbody>'+
+      rows(hor.sort(function(a,b){return a.f<b.f?-1:a.f>b.f?1:String(a.n).localeCompare(String(b.n),'es');}),function(x){return '<tr><td>'+hxDmy(x.f)+'</td><td class="b">'+esc(x.n)+'</td><td>'+esc(NL(x.l))+'</td><td>'+esc(x.t)+'</td><td class="b g">'+hxMin(x.min)+'</td><td>Horarios</td></tr>';},6,'Ningún turno de Horarios pasa de 8 hs en este período.').replace(/<tr><td colspan="6"[^>]*>[^<]*<\/td><\/tr>/,apr.length?'':'$&')+
+      apr.map(function(x){return '<tr><td>'+hxDmy(x.f)+'</td><td class="b">'+esc(x.n)+'</td><td>'+esc(NL(x.l))+'</td><td>trabajó '+hxMin(x.w||0)+'</td><td class="b g">'+hxMin(x.min)+'</td><td>Aprobada en fichadas'+(x.rec&&x.rec.by?' · '+esc(x.rec.by):'')+' <button type="button" class="dl-btn alt s" data-hx="undo" data-k="'+esc(x.k)+'">DESHACER</button></td></tr>';}).join('')+'</tbody></table></div>'+
+      '<h4>Total aprobado por colaborador</h4><div class="w"><table><thead><tr><th>Colaborador</th><th>Local</th><th>Hs extras</th></tr></thead><tbody>'+rows(lt,function(x){return '<tr><td class="b">'+esc(x.n)+'</td><td>'+esc(NL(x.l))+'</td><td class="b g">'+hxMin(x.m)+'</td></tr>';},3)+'</tbody></table></div>'+
+      (rech.length?'<h4>Rechazadas ('+rech.length+')</h4><div class="w"><table><tbody>'+rech.map(function(x){return '<tr><td>'+hxDmy(x.f)+'</td><td class="b">'+esc(x.n)+'</td><td>'+hxMin(x.min)+'</td><td><button type="button" class="dl-btn alt s" data-hx="undo" data-k="'+esc(x.k)+'">DESHACER</button></td></tr>';}).join('')+'</tbody></table></div>':'');
+  }
   function paint(){
-    aviPaint();
+    aviPaint(); hexPaint();
     if(!ADM) return; var v=document.getElementById('v-lleg'); if(!v) return; var el=document.getElementById('fx-fix');
     if(!el){el=document.createElement('section');el.id='fx-fix';el.className='fx adm';v.appendChild(el);
       el.addEventListener('input',function(e){ if(e.target.id==='fx-q'){ fxq=e.target.value; fxFiltrar(); } });
@@ -2810,9 +2908,10 @@ td.avn .av{margin-right:8px}
   stripe.className=k==='lamar'?'ola-divider':'stripe'; stripe.innerHTML=k==='lamar'?'<div class="dd-ola"></div>':'';
   [].forEach.call(box.children,function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-m')===k));});
   box.addEventListener('click',function(e){var b=e.target.closest('[data-m]'); if(!b||b.getAttribute('data-m')===k) return; try{localStorage.setItem('barra-marca',b.getAttribute('data-m'));}catch(x){} location.reload();});
-  function diag(){ if(k==='barra'||!window.__ciclo) return; var n=__ciclo.emps().length, sin=window.__locSin||[];
+  var dgT=0;
+  function diag(){ if(k==='barra'||!window.__ciclo) return; var n=__ciclo.emps().length, sin=window.__locSin||[]; if(n&&dgT){ clearInterval(dgT); dgT=0; }
     dg.hidden=!!n; if(!n) dg.textContent='Todavía no hay nadie de '+m.n+' desde ciclo. '+(sin.length?'Locales o puestos de ciclo sin reconocer: '+sin.join(', ')+'. Pasame cómo figura '+m.n+' en ciclo.':'Esperando la lectura de ciclo…'); }
-  setInterval(diag,3000); setTimeout(diag,1500);
+  dgT=setInterval(diag,3000); setTimeout(diag,1500);
 })();
 </script>
 <style>
@@ -3126,8 +3225,13 @@ td.avn .av{margin-right:8px}
     while(c<=fin){dias.push(iso(c));c.setDate(c.getDate()+1);if(dias.length>93)throw new Error('El período no puede pasar de 93 días.');}
     await new Promise(function(ok,no){if(window.ExcelJS)return ok();var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';s.onload=ok;s.onerror=function(){no(new Error('No se pudo cargar el generador de Excel. Revisá tu conexión.'));};document.head.appendChild(s);});
     try{await __ciclo.pull();}catch(e){}
-    var d=await __bin.leer(), D=datos(d,loc), F=parseFer(ferTxt), hoy=iso(new Date());
+    var d=await __bin.leer(true), D=datos(d,loc), F=parseFer(ferTxt), hoy=iso(new Date());
     var emps=__ciclo.raw().filter(function(e){return e.local===loc;});
+    var EXM={}, EXI=[];
+    emps.forEach(function(e){dias.forEach(function(f){if(f>hoy)return;var v=turno(d,e.local,e.nombre,f);if(!v)return;var x=window.__hx.extra(window.__hx.plan(v));if(x<=0)return;
+      (EXM[e.id]=EXM[e.id]||{m:0}).m+=x;EXI.push({e:e,f:f,t:v,m:x,o:'Horarios (turno de más de 8 hs)'});});});
+    Object.keys(d.hex||{}).forEach(function(k){var q=d.hex[k];if(!q||q.est!=='ok'||q.f<desde||q.f>hasta)return;var e=emps.filter(function(x){return x.id===q.id;})[0];if(!e)return;
+      (EXM[e.id]=EXM[e.id]||{m:0}).m+=q.min;EXI.push({e:e,f:q.f,t:'Trabajó '+window.__hx.fmt(q.w||0),m:q.min,o:'Aprobada en fichadas'+(q.by?' ('+q.by+')':'')});});
     var N=dias.length,last=N+1,nov=N+2,LL=colL(last),th=TH[loc];
     var wb=new ExcelJS.Workbook(); wb.creator='Localizador';
     var ws=wb.addWorksheet('NOVEDADES '+NM[loc].toUpperCase(),{views:[{state:'frozen',xSplit:1,ySplit:4}]});
@@ -3158,8 +3262,8 @@ td.avn .av{margin-right:8px}
           var na=ws.getCell(r,1); na.value=String(e.nombre).replace(/,\s*/,' ').toUpperCase(); na.font={name:'Arial',size:12,bold:true}; na.border=bd; na.fill=fl('FFFFFF');
           var cnt={A:0,FE:0,S:0,V:0};
           for(var k3=0;k3<N;k3++){var co=codigo(e,dias[k3],D,d,F,hoy),x=ws.getCell(r,k3+2); if(co){x.value=co;if(cnt[co]!==undefined)cnt[co]++;} x.font={name:'Calibri',size:12}; x.alignment={horizontal:'center',vertical:'middle'}; x.border=bd;}
-          var rg='B'+r+':'+LL+r, fo='"Ausencias: "&COUNTIF('+rg+',"A")&", Feriados: "&COUNTIF('+rg+',"FE")&", Dias suspendidos: "&COUNTIF('+rg+',"S")&", Dias de vacaciones: "&COUNTIF('+rg+',"v")';
-          var nv=ws.getCell(r,nov); nv.value={formula:fo,result:'Ausencias: '+cnt.A+', Feriados: '+cnt.FE+', Dias suspendidos: '+cnt.S+', Dias de vacaciones: '+cnt.V}; nv.font={name:'Calibri',size:12,bold:true}; nv.border=bd;
+          var rg='B'+r+':'+LL+r, fo='"Ausencias: "&COUNTIF('+rg+',"A")&", Feriados: "&COUNTIF('+rg+',"FE")&", Dias suspendidos: "&COUNTIF('+rg+',"S")&", Dias de vacaciones: "&COUNTIF('+rg+',"v")&", Hs extras: '+window.__hx.fmt((EXM[e.id]||{m:0}).m)+'"';
+          var nv=ws.getCell(r,nov); nv.value={formula:fo,result:'Ausencias: '+cnt.A+', Feriados: '+cnt.FE+', Dias suspendidos: '+cnt.S+', Dias de vacaciones: '+cnt.V+', Hs extras: '+window.__hx.fmt((EXM[e.id]||{m:0}).m)}; nv.font={name:'Calibri',size:12,bold:true}; nv.border=bd;
         });
       });
       rangos.push('B'+ini+':'+LL+r);
@@ -3173,6 +3277,11 @@ td.avn .av{margin-right:8px}
     rangos.forEach(function(rg){
       ws.addConditionalFormatting({ref:rg,rules:reglas.map(function(x,i){var o={type:'cellIs',operator:'equal',formulae:['"'+x[0]+'"'],priority:i+1,style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:'FF'+x[1]}}}};if(x[0]==='R'||x[0]==='I'||x[0]==='A'||x[0]==='SF')o.style.font={color:{argb:'FFFFFFFF'}};return o;})});
     });
+    var w2=wb.addWorksheet('HS EXTRAS'); w2.columns=[{width:34},{width:12},{width:26},{width:12},{width:40}];
+    var hr=w2.addRow(['COLABORADOR','FECHA','TURNO / TRABAJÓ','HS EXTRAS','ORIGEN']); hr.eachCell(function(c){c.font={name:'Calibri',size:12,bold:true,color:{argb:'FFFFFFFF'}};c.fill=fl(th.a);c.border=bd;});
+    EXI.sort(function(a,b){return String(a.e.nombre).localeCompare(String(b.e.nombre),'es')||(a.f<b.f?-1:1);}).forEach(function(x){var rr=w2.addRow([String(x.e.nombre).replace(/,\s*/,' ').toUpperCase(),dmy(x.f),x.t,window.__hx.fmt(x.m),x.o]);rr.eachCell(function(c){c.font={name:'Calibri',size:12};c.border=bd;});});
+    if(!EXI.length){w2.addRow(['Sin hs extras aprobadas en este período.']);}
+    w2.addRow([]); var nt=w2.addRow(['Pasadas las 8 hs del día, cada hora completa de más es extra. Solo cuentan las aprobadas: turnos de Horarios de más de 8 hs, o aprobadas en Fichadas > Hs Extras.']); nt.getCell(1).font={name:'Calibri',size:11,italic:true};
     var buf=await wb.xlsx.writeBuffer();
     var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
     a.download='Novedades-'+NM[loc]+'-'+desde+'_a_'+hasta+'.xlsx'; document.body.appendChild(a); a.click(); setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);

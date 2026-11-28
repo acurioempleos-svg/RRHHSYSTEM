@@ -333,7 +333,7 @@ footer svg{ height:22px; width:auto; opacity:.85; }
 
 /* popover: compacto y se acomoda para no cortarse */
 .pop.up{ top:auto; bottom:100%; padding-top:0; padding-bottom:6px; }
-.cnt.no .pop .chip .mt{ display:none; }
+.cnt.no .pop .chip .mt{ display:block; }
 .pop-in .chip{ padding:5px 9px; margin-bottom:4px; }
 .pop-in .chip .nm{ font-size:13px; }
 .cnt.many .pop{ width:min(560px, 92vw); }
@@ -1790,12 +1790,13 @@ td.avn .av{margin-right:8px}
       return (m && +m[1] <= 24) ? (+m[1]) * 60 + (+(m[2] || 0)) : null;
     }).filter(function(v){ return v !== null; });
   }
-  function inicioTurno(e){ var tr = tramos(e); return tr.length ? tr[0] : null; }
+  function inicioTurno(e){ var tr = tramos(e); if (tr.length) return tr[0]; var p = window.__planInicio ? window.__planInicio(e) : null; return p == null ? null : p; }
+  function hhmm(m){ return Math.floor(m / 60) % 24 + ':' + pad(m % 60); }
   /* Todavía no es su horario de ingreso: no está, pero tampoco cuenta como ausente hasta que sea la hora.
      En un turno cortado, quien ya hizo el primer tramo y salió tampoco es ausente hasta que empiece el segundo. */
   function aunNoEsHora(e){
     if (isPresent(e)) return false;
-    var tr = tramos(e); if (!tr.length) return false;
+    var tr = tramos(e); if (!tr.length) { var i0 = inicioTurno(e); if (i0 === null) return false; tr = [i0]; }
     var d = new Date(), ahora = d.getHours() * 60 + d.getMinutes();
     if (e.presenteEl === state.hoy) return !!e.salida && tr.length > 1 && ahora < tr[1];
     return ahora < tr[0];
@@ -1815,7 +1816,7 @@ td.avn .av{margin-right:8px}
     var tn = turno(e); tn = tn && !/^(FRANCO$|VACACIONES$|CUMPLE|ESTUDIO|LICENCIA)/.test(tn) ? esc(tn) : '';
     if (p) meta = (loc ? loc + ' · ' : '') + (e.ingreso ? 'desde ' + esc(e.ingreso) : 'presente') + (e.por ? ' · marcado por ' + esc(e.por) : '') + (tn ? ' · ' + tn : '');
     else if (e.salida) meta = (loc ? loc + ' · ' : '') + 'salió ' + esc(e.salida) + (e.porS ? ' · marcado por ' + esc(e.porS) : '') + (tn ? ' · ' + tn : '');
-    else meta = (loc ? loc + (tn ? ' · ' : '') : '') + tn || (state.writable ? 'Tocá para marcar presente' : '');
+    else { var i1 = inicioTurno(e); meta = (loc ? loc + (tn ? ' · ' : '') : '') + tn + (i1 !== null ? ' · entra ' + hhmm(i1) : (turno(e) === null ? ' · sin horario cargado' : '')); if (!meta) meta = state.writable ? 'Tocá para marcar presente' : ''; }
     return '<button type="button" class="chip ' + (p ? 'si' : 'no') + '" data-id="' + esc(e.id) + '" aria-pressed="' + p + '"' + (state.writable ? '' : ' disabled') + '>' +
       '<span class="chr">' + (window.__foto ? window.__foto.av(e.id, 32, e.nombre) : '') + '<span class="chtx"><span class="nm">' + esc(e.nombre) + '</span>' + (meta ? '<span class="mt">' + meta + '</span>' : '') + '</span></span></button>';
   }
@@ -1892,6 +1893,7 @@ td.avn .av{margin-right:8px}
     }
     if (state.loaded && conHorario()) h += '<div class="aviso">Se espera a quienes tienen turno hoy en Horarios. Franco, vacaciones, estudio, licencia y cumpleaños no figuran como ausentes, y quien todavía no llegó a su horario de ingreso tampoco hasta que sea su hora.</div>';
     if (state.loaded) { var sh = localesSinHorario(); if (sh.length) h += '<div class="aviso">Sin horario cargado hoy en Horarios: ' + esc(sh.join(', ')) + '. Ahí no se marca a nadie como ausente (solo figuran los presentes).</div>'; }
+    h += '<div style="font-size:11px;opacity:.55;text-align:right">versión 28/11 · c</div>';
     if (state.loaded && !state.writable) h += '<div class="aviso">Solo lectura: en esta vista no podés cambiar la asistencia.</div>';
     $('avisos').innerHTML = h;
   }
@@ -2461,6 +2463,7 @@ td.avn .av{margin-right:8px}
     if(m){en=+m[3]*60+(+m[4]||0); if(en<=s) en+=1440;}
     return {v:v,s:s,e:en};
   }
+  window.__planInicio=function(e){ try{ var p=plan(e); return p&&p.s!=null?p.s:null; }catch(x){ return null; } };
   function fila(e){
     var hoy=fday(), now=Date.now(), nm=mm(now), p=plan(e), ll=((D&&D.ll)||[]).filter(function(x){return x.id===e.id;}).sort(function(a,b){return a.ts-b.ts;});
     var ev=ll.filter(function(x){return x.f===hoy;}), last=ll[ll.length-1];

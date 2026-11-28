@@ -1798,7 +1798,8 @@ td.avn .av{margin-right:8px}
     if (isPresent(e)) return false;
     var tr = tramos(e); if (!tr.length) { var i0 = inicioTurno(e); if (i0 === null) return false; tr = [i0]; }
     var d = new Date(), ahora = d.getHours() * 60 + d.getMinutes();
-    if (e.presenteEl === state.hoy) return !!e.salida && tr.length > 1 && ahora < tr[1];
+    /* Marca de hoy con salida pero todavía no empezó su turno (o es entre tramos de un cortado): no es ausente. */
+    if (e.presenteEl === state.hoy) return !!e.salida && (ahora < tr[0] || (tr.length > 1 && ahora < tr[1]));
     return ahora < tr[0];
   }
   function filtrados(){
@@ -1893,7 +1894,7 @@ td.avn .av{margin-right:8px}
     }
     if (state.loaded && conHorario()) h += '<div class="aviso">Se espera a quienes tienen turno hoy en Horarios. Franco, vacaciones, estudio, licencia y cumpleaños no figuran como ausentes, y quien todavía no llegó a su horario de ingreso tampoco hasta que sea su hora.</div>';
     if (state.loaded) { var sh = localesSinHorario(); if (sh.length) h += '<div class="aviso">Sin horario cargado hoy en Horarios: ' + esc(sh.join(', ')) + '. Ahí no se marca a nadie como ausente (solo figuran los presentes).</div>'; }
-    h += '<div style="font-size:11px;opacity:.55;text-align:right">versión 28/11 · c</div>';
+    h += '<div style="font-size:11px;opacity:.55;text-align:right">versión 28/11 · d</div>';
     if (state.loaded && !state.writable) h += '<div class="aviso">Solo lectura: en esta vista no podés cambiar la asistencia.</div>';
     $('avisos').innerHTML = h;
   }

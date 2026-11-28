@@ -1774,7 +1774,13 @@ td.avn .av{margin-right:8px}
     var r = f.filter(function(x){ return nrm(x.c) === n; })[0];
     return r ? String((r.d || [])[di] || '').trim().toUpperCase() : '';
   }
-  function esperado(e){ var t = turno(e); return t === null || (t !== '' && !/^(FRANCO$|VACACIONES$|CUMPLE|ESTUDIO|LICENCIA)/.test(t)); }
+  function esperado(e){ var t = turno(e); return t !== null && t !== '' && !/^(FRANCO$|VACACIONES$|CUMPLE|ESTUDIO|LICENCIA)/.test(t); }
+  function visible(e){ return (isPresent(e) || e.presenteEl === state.hoy || esperado(e)) && !aunNoEsHora(e); }
+  /* Locales con gente cargada pero sin horario de hoy: ahí no se puede saber quién debería estar, así que nadie figura como ausente. */
+  function localesSinHorario(){
+    var o = {}; state.emps.forEach(function(e){ if (turno(e) === null) o[e.local] = 1; });
+    return Object.keys(o).map(function(i){ return state.locales[+i] || ''; }).filter(Boolean);
+  }
   function conHorario(){ return state.emps.some(function(e){ return turno(e) !== null; }); }
   /* Horas de inicio de cada tramo del turno de hoy, en minutos (cortado = dos tramos separados con /). Vacío si no hay turno o no se entiende. */
   function tramos(e){
@@ -1796,7 +1802,7 @@ td.avn .av{margin-right:8px}
   }
   function filtrados(){
     var l = state.sel === 'todos' ? state.emps : state.emps.filter(function(e){ return String(e.local) === state.sel; });
-    return l.filter(function(e){ return (isPresent(e) || e.presenteEl === state.hoy || esperado(e)) && !aunNoEsHora(e); });
+    return l.filter(visible);
   }
 
   /* ---------- dibujo ---------- */
@@ -1856,8 +1862,8 @@ td.avn .av{margin-right:8px}
   }
 
   function renderLocales(){
-    var items = [{k: 'todos', n: 'Todos', list: state.emps}].concat(state.locales.map(function(n, i){
-      return {k: String(i), n: n, list: state.emps.filter(function(e){ return e.local === i; })};
+    var items = [{k: 'todos', n: 'Todos', list: state.emps.filter(visible)}].concat(state.locales.map(function(n, i){
+      return {k: String(i), n: n, list: state.emps.filter(function(e){ return e.local === i && visible(e); })};
     }));
     $('locales').innerHTML = items.filter(function(it){ return it.k === 'todos' ? _L.length > 1 : (__inBr(+it.k) && __auth.locIdx(+it.k)); }).map(function(it){
       var t = it.list.length, p = it.list.filter(isPresent).length, pct = t ? Math.round(p * 100 / t) : 0;
@@ -1885,6 +1891,7 @@ td.avn .av{margin-right:8px}
       h += '<div class="aviso">Estás viendo empleados de ejemplo.' + (state.writable ? ' Cargá a tu equipo real y quitá los ejemplos desde Gestionar.' : '') + '</div>';
     }
     if (state.loaded && conHorario()) h += '<div class="aviso">Se espera a quienes tienen turno hoy en Horarios. Franco, vacaciones, estudio, licencia y cumpleaños no figuran como ausentes, y quien todavía no llegó a su horario de ingreso tampoco hasta que sea su hora.</div>';
+    if (state.loaded) { var sh = localesSinHorario(); if (sh.length) h += '<div class="aviso">Sin horario cargado hoy en Horarios: ' + esc(sh.join(', ')) + '. Ahí no se marca a nadie como ausente (solo figuran los presentes).</div>'; }
     if (state.loaded && !state.writable) h += '<div class="aviso">Solo lectura: en esta vista no podés cambiar la asistencia.</div>';
     $('avisos').innerHTML = h;
   }

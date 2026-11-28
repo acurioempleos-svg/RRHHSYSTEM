@@ -1759,9 +1759,16 @@ td.avn .av{margin-right:8px}
   /* Conexión con Horarios: hoy se espera a quien tiene turno cargado en la semana actual (franco, vacaciones o sin turno no cuentan como ausentes). */
   function nrm(v){ return String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
   function lunesHoy(){ var d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  /* Filas del horario de la semana REAL (lunes de hoy). Si en Horarios se está mirando/editando otra semana, se usa el historial guardado de esta semana. */
+  function filasSemana(e){
+    var k = ['palermo','belgrano','bulnes','caseros','lamar','tanta'][e.local];
+    if (window.__horSem === lunesHoy()) { var f = (window.__horData || {})[k]; if (f) return f; }
+    try { var h = JSON.parse(localStorage.getItem('barra-hist') || '{}') || {}; var g = h[k + '|' + lunesHoy()]; if (Array.isArray(g)) return g; } catch (x) {}
+    return null;
+  }
   function turno(e){
-    var f = (window.__horData || {})[['palermo','belgrano','bulnes','caseros','lamar','tanta'][e.local]];
-    if (!f || window.__horSem !== lunesHoy()) return null;
+    var f = filasSemana(e);
+    if (!f) return null;
     var di = (new Date().getDay() + 6) % 7, n = nrm(e.nombre);
     if (!f.some(function(r){ return String((r.d || [])[di] || '').trim(); })) return null;
     var r = f.filter(function(x){ return nrm(x.c) === n; })[0];
@@ -1769,17 +1776,23 @@ td.avn .av{margin-right:8px}
   }
   function esperado(e){ var t = turno(e); return t === null || (t !== '' && !/^(FRANCO$|VACACIONES$|CUMPLE|ESTUDIO|LICENCIA)/.test(t)); }
   function conHorario(){ return state.emps.some(function(e){ return turno(e) !== null; }); }
-  /* Hora de inicio del turno de hoy en minutos (null si no hay turno o no se entiende). Con turno cortado toma el primer tramo. */
-  function inicioTurno(e){
-    var t = turno(e); if (!t || /^(FRANCO$|VACACIONES$|CUMPLE|ESTUDIO|LICENCIA)/.test(t)) return null;
-    var m = /^\s*(\d{1,2})(?:[:.](\d{2}))?/.exec(t.split('/')[0]);
-    return m ? (+m[1]) * 60 + (+(m[2] || 0)) : null;
+  /* Horas de inicio de cada tramo del turno de hoy, en minutos (cortado = dos tramos separados con /). Vacío si no hay turno o no se entiende. */
+  function tramos(e){
+    var t = turno(e); if (!t || /^(FRANCO$|VACACIONES$|CUMPLE|ESTUDIO|LICENCIA)/.test(t)) return [];
+    return t.split('/').map(function(x){
+      var m = /(?:^|[^\d])(\d{1,2})(?:[:.](\d{2}))?/.exec(' ' + x);
+      return (m && +m[1] <= 24) ? (+m[1]) * 60 + (+(m[2] || 0)) : null;
+    }).filter(function(v){ return v !== null; });
   }
-  /* Todavía no es su horario de ingreso: no está, pero tampoco cuenta como ausente hasta que sea la hora. */
+  function inicioTurno(e){ var tr = tramos(e); return tr.length ? tr[0] : null; }
+  /* Todavía no es su horario de ingreso: no está, pero tampoco cuenta como ausente hasta que sea la hora.
+     En un turno cortado, quien ya hizo el primer tramo y salió tampoco es ausente hasta que empiece el segundo. */
   function aunNoEsHora(e){
-    if (isPresent(e) || e.presenteEl === state.hoy) return false;
-    var s = inicioTurno(e); if (s === null) return false;
-    var d = new Date(); return d.getHours() * 60 + d.getMinutes() < s;
+    if (isPresent(e)) return false;
+    var tr = tramos(e); if (!tr.length) return false;
+    var d = new Date(), ahora = d.getHours() * 60 + d.getMinutes();
+    if (e.presenteEl === state.hoy) return !!e.salida && tr.length > 1 && ahora < tr[1];
+    return ahora < tr[0];
   }
   function filtrados(){
     var l = state.sel === 'todos' ? state.emps : state.emps.filter(function(e){ return String(e.local) === state.sel; });

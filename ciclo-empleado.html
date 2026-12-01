@@ -3089,6 +3089,25 @@ async function pdfInforme(o) {
     if (k.n) { doc.setFont('helvetica', 'normal'); T(C.mut); fit(k.n, 7.5, 5.5); tx(String(k.n), xt, y0 + 53); }
   });
   if (K.length) y += nr * (kh + gap) + 10;
+  if (o.kpisV && o.kpisV.length) {   // indicadores en renglones, uno debajo del otro; el primero es el destacado (más grande)
+    const V = o.kpisV, w = W - 2 * M, hh = 70, rh = 30, ch = hh + (V.length - 1) * rh;
+    F([255, 255, 255]); D(C.line); doc.setLineWidth(.6); doc.roundedRect(M, y, w, ch, 5, 5, 'FD');
+    V.forEach((k, i) => {
+      const c = k.c || C.acc, y0 = i === 0 ? y : y + hh + (i - 1) * rh, h = i === 0 ? hh : rh;
+      if (i > 0) { D(C.line); doc.setLineWidth(.4); doc.line(M + 14, y0, M + w - 14, y0); }
+      F(c); doc.roundedRect(M + 6, y0 + 8, 3, h - 16, 1.5, 1.5, 'F');
+      if (i === 0) {
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9); T(C.ink); tx(String(k.l).toUpperCase(), M + 20, y0 + 24);
+        doc.setFontSize(28); T(c); tx(k.v, M + 20, y0 + 55);
+        if (k.n) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); T(C.mut); tx(String(k.n), M + w - 16, y0 + 55, 'right'); }
+      } else {
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9); T(C.ink); tx(String(k.l).toUpperCase(), M + 20, y0 + 19);
+        if (k.n) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); T(C.mut); tx(String(k.n), M + 190, y0 + 19); }
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(13); T(c); tx(k.v, M + w - 16, y0 + 20, 'right');
+      }
+    });
+    y += ch + 20;
+  }
   if (o.barra) {
     const b = o.barra, w = W - 2 * M;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); T(C.ink); tx(b.l, M, y + 8); T(C.acc); tx(b.v + '%', W - M, y + 8, 'right');
@@ -3489,7 +3508,7 @@ async function pdfLiq(f0, ov) {
   const suma = (k, c) => ({ t: 'Suma por ' + c.toLowerCase(), head: [c, 'Liquidaciones', 'Total', 'Efectivo', 'Transferencia'], body: liqSumas(f, k).map(([x, v]) => [x, v.n, mp(v.t), mp(v.efe), mp(v.tra)]), foot: ['TOTAL', f.length, mp(tot), mp(efe), mp(tra)], loc: k === 'local' ? 0 : undefined, ctr: [1], num: [2, 3, 4] });
   return pdfInforme({
     orient: 'l', titulo: 'Informe de liquidaciones', sub: fl.length ? 'Filtros: ' + fl.join(' · ') : 'Todas las liquidaciones', archivo: `liquidaciones${ov ? '-' + INF_ARCH[ov.tipo] : ''}-${today()}.pdf`,
-    kpis: [{ l: 'Liquidaciones', v: f.length }, { l: 'Total liquidado', v: mp(tot) }, { l: 'Pagado en efectivo', v: mp(efe), c: P.ok, n: ov && ov.tipo !== 'pagada' ? 'reparto previsto' : 'pagado o previsto' }, { l: 'Por transferencia', v: mp(tra), c: P.blue, n: ov && ov.tipo !== 'pagada' ? 'reparto previsto' : 'pagado o previsto' }],
+    kpisV: [{ l: 'Total a liquidar', v: mp(tot), n: `${f.length} liquidacion${f.length === 1 ? '' : 'es'}` }, { l: 'Pagado en efectivo', v: mp(efe), c: P.ok, n: ov && ov.tipo !== 'pagada' ? 'reparto previsto' : 'pagado o previsto' }, { l: 'Por transferencia', v: mp(tra), c: P.blue, n: ov && ov.tipo !== 'pagada' ? 'reparto previsto' : 'pagado o previsto' }],
     secs: [
       { t: 'Detalle de liquidaciones', locs: f.map(r => r.local), n: `${f.length} registro${f.length === 1 ? '' : 's'}`, head: ['Ingreso', 'Alta', 'Egreso', 'Nombre', 'Local', 'Razón social', 'Tipo', 'Estado', 'Monto', 'Efectivo', 'Transf.'],
         body: f.map(r => [r.e.fechaIngreso ? fdate(r.e.fechaIngreso) : '—', r.e.fechaAlta ? fdate(r.e.fechaAlta) : '—', fdate(r.l.inputs.fecha), r.nom, r.local, r.razon, TIPOS[r.l.inputs.tipo] || '', LIQ_ESTADOS[r.l.estado], mp(r.monto), r.efe ? mp(r.efe) : '—', r.tra ? mp(r.tra) : '—']),

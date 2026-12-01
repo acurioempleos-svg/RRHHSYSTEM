@@ -277,6 +277,7 @@ details.sec>.sec-body{padding:2px 0 14px}
 @media print{header,.bar,#liq-form,#liq-list,.actions,.checks,.no-print,#toast{display:none!important}body{background:#fff}main{padding:0;max-width:none}.card{border:0}.cols.liq{display:block}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media print{body.print-only{-webkit-print-color-adjust:exact;print-color-adjust:exact}body.print-only header,body.print-only .view[hidden]{display:none!important}body.print-only .view>*:not(.print-target){display:none!important}body.print-only #liq-list.print-target,body.print-only #ficha.print-target{display:block!important}}
+.chipbtn{background:none;border:0;padding:0;cursor:pointer;font:inherit}.chipbtn:hover .chip{box-shadow:0 0 0 2px #0D6B5844}.chipbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:99px}
 .llbar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:10px 0}.llbar .fld{margin:0}
 
 dialog label{line-height:1.3}
@@ -1900,6 +1901,7 @@ function descLiqHtml(list, dis) {
 const defaultsLiq = emp => ({ tipo: 'despido_sin_causa', motivo: '', fecha: today(), pagarPreaviso: false, pagarIntegracion: false, montoPactado: 0, vacGozadas: vacAuto(emp.id, today()), vacPend: 0 });
 
 UI.ll = { q: '', tipo: '', motivo: '', estado: '', local: '', razon: '', desde: '', hasta: '' };
+UI.llSel = new Set();
 function imprimirSolo(sel, cb) {
   const t = $(sel); if (!t) return;
   t.classList.add('print-target'); document.body.classList.add('print-only');
@@ -1913,12 +1915,12 @@ function motivosFiltro() {
   return l;
 }
 function liqFilas(ov) {
-  const L = ov ? { ...UI.ll, estado: '', desde: '', hasta: '' } : UI.ll, q = stripAcc(L.q || '').toLowerCase(), oml = new Map(ordenLocales().map((l, i) => [l, i]));
+  const L = ov && ov.ids ? { q: '', tipo: '', motivo: '', estado: '', local: '', razon: '', desde: '', hasta: '' } : ov ? { ...UI.ll, estado: '', desde: '', hasta: '' } : UI.ll, q = stripAcc(L.q || '').toLowerCase(), oml = new Map(ordenLocales().map((l, i) => [l, i]));
   return S.liquidaciones.map(l => { const e = S.empleados.find(x => x.id === l.empleadoId) || {};
       return { l, e, nom: `${e.apellido || '—'}, ${e.nombre || ''}`, local: (e.local || '').trim() || 'Sin local', razon: (e.razonSocial || '').trim() || 'Sin razón social', monto: totalDe(l.result) || 0, efe: +((l.pago || l.reparto || {}).efectivo) || 0, tra: +((l.pago || l.reparto || {}).transferencia) || 0 }; })
     .filter(r => (!q || stripAcc(`${r.nom} ${r.e.legajo || ''} ${r.e.dni || ''}`).toLowerCase().includes(q)) && (!L.tipo || r.l.inputs.tipo === L.tipo) && (!L.motivo || (L.motivo === '__sin' ? !r.l.inputs.motivo : r.l.inputs.motivo === L.motivo)) && (!L.estado || r.l.estado === L.estado) && (!L.local || r.local === L.local) && (!L.razon || r.razon === L.razon)
       && (!L.desde || r.l.inputs.fecha >= L.desde) && (!L.hasta || r.l.inputs.fecha <= L.hasta)
-      && (!ov || (ov.estados.includes(r.l.estado) && (() => { const fx = (ov.campo === 'pago' ? (r.l.pago && r.l.pago.fecha) : r.l.inputs.fecha) || ''; return (!ov.desde || fx >= ov.desde) && (!ov.hasta || fx <= ov.hasta); })())))
+      && (!ov || (ov.ids ? ov.ids.has(r.l.id) : ov.estados.includes(r.l.estado) && (() => { const fx = (ov.campo === 'pago' ? (r.l.pago && r.l.pago.fecha) : r.l.inputs.fecha) || ''; return (!ov.desde || fx >= ov.desde) && (!ov.hasta || fx <= ov.hasta); })())))
     .sort((a, b) => (oml.get(a.local) ?? 999) - (oml.get(b.local) ?? 999) || a.nom.localeCompare(b.nom));
 }
 function liqSumas(f, k) {
@@ -1926,14 +1928,16 @@ function liqSumas(f, k) {
   return Object.entries(m).sort((a, b) => k === 'razon' ? b[1].t - a[1].t : 0);
 }
 function liqPorMes(f) { const m = {}; f.forEach(r => { const k = (r.l.inputs.fecha || '').slice(0, 7); if (k) m[k] = r2((m[k] || 0) + r.monto); }); return Object.keys(m).sort().map(k => [k, m[k]]); }
-const INF_TXT = { borrador: 'Borradores esperando aprobación', aprobada: 'Aprobadas pendientes de pago', pagada: 'Pagadas' }, INF_ARCH = { borrador: 'borradores', aprobada: 'aprobadas', pagada: 'pagadas' };
+const INF_TXT = { borrador: 'Borradores esperando aprobación', aprobada: 'Aprobadas pendientes de pago', pagada: 'Pagadas', seleccion: 'Liquidaciones seleccionadas' }, INF_ARCH = { seleccion: 'seleccionadas',  borrador: 'borradores', aprobada: 'aprobadas', pagada: 'pagadas' };
 const infDesc = ov => [INF_TXT[ov.tipo], (ov.desde || ov.hasta) && `${ov.campo === 'pago' ? 'pago' : 'egreso'} ${ov.desde ? fdate(ov.desde) : '...'} a ${ov.hasta ? fdate(ov.hasta) : '...'}`].filter(Boolean);
 function dlgInforme(fmt) {
   const L = UI.ll, pag = L.estado === 'pagada' || L.estado === 'cerrada', apr = L.estado === 'aprobada';
   const old = $('#dlg-inf'); if (old) old.remove();
   const d = document.createElement('dialog'); d.id = 'dlg-inf';
   d.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:20px 22px;max-width:460px;width:92%;color:var(--ink)';
+  const sel = [...UI.llSel].filter(id => S.liquidaciones.some(x => x.id === id));
   d.innerHTML = `<h3 style="margin:0 0 12px">Descargar informe de liquidaciones (${fmt === 'pdf' ? 'PDF' : 'Excel'})</h3>
+    ${sel.length ? `<label style="display:flex;gap:8px;align-items:center;margin-bottom:12px;padding:8px 10px;background:#E3F1ED;border-radius:8px"><input type="checkbox" id="inf-selonly" checked> <span>Incluir solo las <b>${sel.length}</b> liquidaciones que tildaste en la lista (ignora estado y fechas)</span></label>` : ''}
     <div style="display:grid;gap:8px;margin-bottom:12px">
       <label style="display:flex;gap:8px;align-items:center"><input type="radio" name="inf-esc" id="inf-bor" ${pag || apr ? '' : 'checked'}> Borradores (esperando aprobación)</label>
       <label style="display:flex;gap:8px;align-items:center"><input type="radio" name="inf-esc" id="inf-apr" ${apr ? 'checked' : ''}> Aprobadas (pendientes de pago)</label>
@@ -1950,12 +1954,58 @@ function dlgInforme(fmt) {
   d.querySelector('#inf-cancel').addEventListener('click', cerrar);
   d.addEventListener('cancel', () => setTimeout(() => d.remove(), 0));
   d.querySelector('#inf-ok').addEventListener('click', async () => {
+    const so = d.querySelector('#inf-selonly'), soloSel = !!(so && so.checked);
     const tipo = d.querySelector('#inf-bor').checked ? 'borrador' : d.querySelector('#inf-apr').checked ? 'aprobada' : 'pagada', desde = d.querySelector('#inf-desde').value, hasta = d.querySelector('#inf-hasta').value;
-    if (desde && hasta && desde > hasta) { toast('La fecha "desde" no puede ser posterior a "hasta".'); return; }
-    const ov = { tipo, estados: tipo === 'pagada' ? ['pagada', 'cerrada'] : [tipo], desde, hasta, campo: d.querySelector('#inf-campo').value };
+    if (!soloSel && desde && hasta && desde > hasta) { toast('La fecha "desde" no puede ser posterior a "hasta".'); return; }
+    const ov = soloSel ? { tipo: 'seleccion', ids: new Set(sel), estados: [], desde: '', hasta: '', campo: 'egreso' } : { tipo, estados: tipo === 'pagada' ? ['pagada', 'cerrada'] : [tipo], desde, hasta, campo: d.querySelector('#inf-campo').value };
     const f = liqFilas(ov); cerrar();
     if (!f.length) return toast('No hay liquidaciones que coincidan con esa selección.');
     if (fmt === 'pdf') await conPdf(() => pdfLiq(f, ov))(); else await ACT.llXlsxGo(f, ov);
+  });
+  d.showModal();
+}
+/* ---- Cambio rápido de estado desde la lista de liquidaciones ---- */
+function pagoDesdeReparto(l) {
+  const tot = totalDe(l.result), r = l.pago || l.reparto || {};
+  let efe = r2(+r.efectivo || 0), tra = r2(+r.transferencia || 0);
+  if (efe + tra < tot - 0.01) { if (!efe && !tra) efe = tot; else tra = r2(tot - efe); }
+  return { efe, tra };
+}
+function cambiarEstadoLiq(id, nuevo, fecha) {
+  const l = S.liquidaciones.find(x => x.id === id); if (!l) return;
+  const e = S.empleados.find(x => x.id === l.empleadoId), ant = l.estado, tot = totalDe(l.result);
+  if (nuevo === 'pagada') {
+    const p = pagoDesdeReparto(l), dif = r2(p.efe + p.tra - tot), medio = p.efe > 0 && p.tra > 0 ? 'Efectivo y transferencia' : p.efe > 0 ? 'Efectivo' : 'Transferencia';
+    l.pago = { fecha, medio, efectivo: p.efe, transferencia: p.tra, redondeo: dif > 0.01 ? dif : 0 }; l.estado = 'pagada'; if (e) e.estado = 'liquidado';
+  } else { l.estado = nuevo; l.pago = null; if (e) e.estado = 'egreso'; }
+  l.actualizada = today();
+  if (e) log(e.id, `Estado de la liquidación cambiado desde la lista: ${LIQ_ESTADOS[ant]} → ${LIQ_ESTADOS[nuevo]}${nuevo === 'pagada' ? ` (pago ${fdate(fecha)})` : ''}`);
+  save();
+}
+function dlgLiqEstado(id) {
+  const l = S.liquidaciones.find(x => x.id === id); if (!l) return;
+  const e = S.empleados.find(x => x.id === l.empleadoId) || {}, old = $('#dlg-lest'); if (old) old.remove();
+  const d = document.createElement('dialog'); d.id = 'dlg-lest';
+  d.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:20px 22px;max-width:420px;width:92%;color:var(--ink)';
+  const row = 'display:flex;gap:8px;align-items:center;margin:6px 0', cur = ['borrador', 'aprobada', 'pagada'].includes(l.estado) ? l.estado : 'pagada';
+  d.innerHTML = `<h3 style="margin:0 0 4px">Cambiar estado</h3>
+    <p class="muted" style="margin:0 0 12px">${esc(e.apellido || '—')}, ${esc(e.nombre || '')} · ${money(totalDe(l.result))} · ahora: <b>${esc(LIQ_ESTADOS[l.estado])}</b></p>
+    ${[['borrador', 'Borrador'], ['aprobada', 'Aprobada'], ['pagada', 'Pagada']].map(([k, t]) => `<label style="${row}"><input type="radio" name="lest" value="${k}" ${cur === k ? 'checked' : ''}> ${t}</label>`).join('')}
+    <label class="fld" id="lest-pago" style="margin-top:10px" hidden><span>Fecha de pago</span><input type="date" id="lest-fecha" value="${esc((l.pago && l.pago.fecha) || today())}"></label>
+    <p class="muted" id="lest-rep" style="margin:6px 0 0" hidden></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="lest-cancel">Cancelar</button><button type="button" class="btn primary" id="lest-ok">Guardar</button></div>`;
+  document.body.appendChild(d);
+  const val = () => d.querySelector('input[name=lest]:checked').value, p = pagoDesdeReparto(l);
+  const sync = () => { const pg = val() === 'pagada'; d.querySelector('#lest-pago').hidden = !pg; const h = d.querySelector('#lest-rep'); h.hidden = !pg; h.textContent = `Se registra con el reparto cargado: ${money(p.efe)} en efectivo y ${money(p.tra)} por transferencia. Para cambiarlo, abrí la liquidación.`; };
+  d.querySelectorAll('input[name=lest]').forEach(r => r.addEventListener('change', sync)); sync();
+  const cerrar = () => { d.close(); d.remove(); };
+  d.querySelector('#lest-cancel').addEventListener('click', cerrar);
+  d.addEventListener('cancel', () => setTimeout(() => d.remove(), 0));
+  d.querySelector('#lest-ok').addEventListener('click', () => {
+    const nuevo = val(), fecha = d.querySelector('#lest-fecha').value;
+    if (nuevo === 'pagada' && !fecha) { toast('Elegí la fecha de pago.'); return; }
+    if (nuevo === l.estado && nuevo !== 'pagada') { cerrar(); return; }
+    cerrar(); cambiarEstadoLiq(id, nuevo, fecha); keepScroll(paintLiqLista); toast(`Estado cambiado a ${LIQ_ESTADOS[nuevo]}`);
   });
   d.showModal();
 }
@@ -1964,7 +2014,9 @@ function paintLiqLista() {
   const f = liqFilas(), sm = k => r2(f.reduce((s, r) => s + r[k], 0)), tot = sm('monto'), efe = sm('efe'), tra = sm('tra');
   const sum = (k, cab) => `<table><thead><tr><th>${cab}</th><th class="num">Liq.</th><th class="num">Total</th><th class="num">Efectivo</th><th class="num">Transf.</th></tr></thead><tbody>${liqSumas(f, k).map(([n, v]) => `<tr><td>${esc(n)}</td><td class="num">${v.n}</td><td class="num">${money(v.t)}</td><td class="num">${money(v.efe)}</td><td class="num">${money(v.tra)}</td></tr>`).join('')}</tbody></table>`;
   const pm = r => r.efe || r.tra ? ['', ''].map((_, i) => `<td class="num">${money(i ? r.tra : r.efe)}</td>`).join('') : '<td class="num">—</td><td class="num">—</td>';
-  box.innerHTML = f.length ? `<div class="tablewrap"><table class="grid llgrid"><colgroup><col style="width:9%"><col style="width:14%"><col style="width:7%"><col style="width:9%"><col style="width:14%"><col style="width:9%"><col style="width:11%"><col style="width:10%"><col style="width:10%"><col style="width:7%" class="no-print"></colgroup><thead><tr><th>Egreso</th><th>Nombre</th><th>Local</th><th>Razón social</th><th>Tipo</th><th>Estado</th><th class="num">Monto</th><th class="num">Efectivo</th><th class="num">Transf.</th><th class="no-print"></th></tr></thead><tbody>${f.map(r => `<tr><td>${fdate(r.l.inputs.fecha)}</td><td>${esc(r.nom)}</td><td>${esc(r.local)}</td><td>${esc(r.razon)}</td><td>${esc(TIPOS[r.l.inputs.tipo] || '')}</td><td>${liqChip(r.l.estado)}</td><td class="num">${money(r.monto)}</td>${pm(r)}<td class="no-print"><button class="btn sm" data-act="openLiq" data-id="${r.l.id}">Abrir</button></td></tr>`).join('')}</tbody></table></div>
+  UI.llSel = new Set([...UI.llSel].filter(id => S.liquidaciones.some(x => x.id === id)));
+  const selBar = UI.llSel.size ? `<div class="no-print" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;background:#E3F1ED;border-radius:8px"><b>${UI.llSel.size} seleccionada${UI.llSel.size === 1 ? '' : 's'}</b><span class="muted">Al descargar el PDF o el Excel se incluyen solo estas.</span><button type="button" class="btn sm" data-act="llSelClear" style="margin-left:auto">Quitar selección</button></div>` : '';
+  box.innerHTML = f.length ? `${selBar}<div class="tablewrap"><table class="grid llgrid"><colgroup><col style="width:3%" class="no-print"><col style="width:9%"><col style="width:13%"><col style="width:7%"><col style="width:9%"><col style="width:13%"><col style="width:9%"><col style="width:11%"><col style="width:10%"><col style="width:10%"><col style="width:6%" class="no-print"></colgroup><thead><tr><th class="no-print"><input type="checkbox" data-act="llSelAll" title="Marcar / desmarcar todas las visibles" aria-label="Marcar todas" ${f.every(r => UI.llSel.has(r.l.id)) ? 'checked' : ''}></th><th>Egreso</th><th>Nombre</th><th>Local</th><th>Razón social</th><th>Tipo</th><th>Estado</th><th class="num">Monto</th><th class="num">Efectivo</th><th class="num">Transf.</th><th class="no-print"></th></tr></thead><tbody>${f.map(r => `<tr><td class="no-print"><input type="checkbox" data-act="llSelRow" data-id="${r.l.id}" aria-label="Marcar ${esc(r.nom)}" ${UI.llSel.has(r.l.id) ? 'checked' : ''}></td><td>${fdate(r.l.inputs.fecha)}</td><td>${esc(r.nom)}</td><td>${esc(r.local)}</td><td>${esc(r.razon)}</td><td>${esc(TIPOS[r.l.inputs.tipo] || '')}</td><td><button type="button" class="chipbtn" data-act="llEstado" data-id="${r.l.id}" title="Tocá para cambiar el estado"><span class="chip st-${r.l.estado}">${esc(LIQ_ESTADOS[r.l.estado] || r.l.estado)} ▾</span></button></td><td class="num">${money(r.monto)}</td>${pm(r)}<td class="no-print"><button class="btn sm" data-act="openLiq" data-id="${r.l.id}">Abrir</button></td></tr>`).join('')}</tbody></table></div>
     <div class="liqtot liqtop"><strong>${money(tot)}</strong><div><b>${f.length} liquidacion${f.length === 1 ? '' : 'es'}</b><br>Efectivo ${money(efe)} · Transferencia ${money(tra)}<small>Pagos registrados; en borradores y aprobadas se muestra el reparto previsto. Incluye borradores si no filtrás por estado.</small></div></div>
     <details class="llres" data-pref="llRes" ${UI.llRes ? 'open' : ''}><summary>Resumen por mes, local y razón social</summary>
       <div style="margin-top:10px"><h3>Total por mes de egreso</h3>${barras(liqPorMes(f).map(([m, v]) => ({ label: fper(m), value: v })), { money: true })}</div>
@@ -3503,7 +3555,7 @@ async function pdfEst() {
 /* ---- Liquidaciones (respeta los filtros de la lista) ---- */
 async function pdfLiq(f0, ov) {
   const f = f0 || liqFilas(); if (!f.length) { toast('No hay liquidaciones para exportar.'); return false; }
-  const sm = k => r2(f.reduce((s, r) => s + r[k], 0)), tot = sm('monto'), efe = sm('efe'), tra = sm('tra'), L = UI.ll, P = PDF_C;
+  const sm = k => r2(f.reduce((s, r) => s + r[k], 0)), tot = sm('monto'), efe = sm('efe'), tra = sm('tra'), L = ov && ov.ids ? { q: '', tipo: '', motivo: '', estado: '', local: '', razon: '', desde: '', hasta: '' } : UI.ll, P = PDF_C;
   const fl = [L.q && `búsqueda "${L.q}"`, L.tipo && TIPOS[L.tipo], L.motivo && (L.motivo === '__sin' ? 'sin motivo cargado' : 'motivo: ' + L.motivo), ...(ov ? infDesc(ov) : [L.estado && LIQ_ESTADOS[L.estado], (L.desde || L.hasta) && `egreso ${L.desde ? fdate(L.desde) : '...'} a ${L.hasta ? fdate(L.hasta) : '...'}`]), L.local, L.razon].filter(Boolean);
   const suma = (k, c) => ({ t: 'Suma por ' + c.toLowerCase(), head: [c, 'Liquidaciones', 'Total', 'Efectivo', 'Transferencia'], body: liqSumas(f, k).map(([x, v]) => [x, v.n, mp(v.t), mp(v.efe), mp(v.tra)]), foot: ['TOTAL', f.length, mp(tot), mp(efe), mp(tra)], loc: k === 'local' ? 0 : undefined, ctr: [1], num: [2, 3, 4] });
   return pdfInforme({
@@ -4028,6 +4080,10 @@ const ACT = {
   empHxPdf: () => dlgHsExtra(),
   empAltasPdf: conPdf(() => pdfAltas()),
   alClear: () => { UI.al = { q: '', prio: '', cat: '', local: '' }; renderAle(); },
+  llEstado: b => dlgLiqEstado(b.dataset.id),
+  llSelRow: b => { if (b.checked) UI.llSel.add(b.dataset.id); else UI.llSel.delete(b.dataset.id); keepScroll(paintLiqLista); },
+  llSelAll: b => { liqFilas().forEach(r => { if (b.checked) UI.llSel.add(r.l.id); else UI.llSel.delete(r.l.id); }); keepScroll(paintLiqLista); },
+  llSelClear: () => { UI.llSel.clear(); keepScroll(paintLiqLista); },
   llClear: (b, ev) => { if (ev) ev.preventDefault(); UI.ll = { q: '', tipo: '', motivo: '', estado: '', local: '', razon: '', desde: '', hasta: '' }; ['q', 'tipo', 'motivo', 'estado', 'local', 'razon', 'desde', 'hasta'].forEach(k => { $('#ll-' + k).value = ''; }); paintLiqLista(); },
   llXlsx: () => dlgInforme('xlsx'),
   llXlsxGo: async (f, ov) => {

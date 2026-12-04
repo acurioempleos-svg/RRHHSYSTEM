@@ -649,10 +649,40 @@ function jbConfig() {
 }
 function jbMeta() { try { return JSON.parse(localStorage.getItem(JB_META) || '{}') || {}; } catch (e) { return {}; } }
 function setJbMeta(m) { try { localStorage.setItem(JB_META, JSON.stringify(Object.assign(jbMeta(), m))); } catch (e) {} }
-function jbPush() {                                                   // subida con demora de 1,5 s para juntar cambios seguidos
+function jbAgenda(ms) { clearTimeout(jbTimer); jbTimer = setTimeout(jbUpload, ms); }
+/* La "cola de guardados" = todo lo que difiere entre lo que hay en este navegador (S) y la última copia confirmada en la nube (jbBase).
+   Las dos cosas quedan guardadas en esta computadora (S en localStorage, jbBase en IndexedDB), así que la cola sobrevive a cerrar la pestaña o apagar la PC. */
+function jbSetBase(s) { jbBase = s; jbBaseObj = null; fotoIdb('set', 'jb_base', { s }); }
+function jbPantallaOcupada() {                                       // true = no redibujar la pantalla ahora (se está escribiendo o hay un formulario abierto)
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  if (UI.dirty) return true;
+  if (UI.tab === 'emp' && UI.detail) return true;
+  if (UI.tab === 'liq' && UI.liq) return true;
+  return ['par', 'rep', 'cor', 'pub'].includes(UI.tab);
+}
+function jbContarPend() {                                            // cantidad aproximada de registros que esperan subirse
+  try {
+    if (!jbBase) return 0;
+    if (!jbBaseObj) jbBaseObj = JSON.parse(jbBase);
+    let n = 0;
+    new Set([...Object.keys(S), ...Object.keys(jbBaseObj)]).forEach(k => {
+      if (k === 'historial' || k === 'lastExport') return;
+      const a = S[k], b = jbBaseObj[k];
+      if (Array.isArray(a) && Array.isArray(b) && a.concat(b).every(x => jbObj(x) && x.id !== undefined)) {
+        const bm = new Map(b.map(x => [x.id, JSON.stringify(x)])), vis = new Set();
+        a.forEach(x => { vis.add(x.id); if (bm.get(x.id) !== JSON.stringify(x)) n++; });
+        b.forEach(x => { if (!vis.has(x.id)) n++; });
+      } else if (!jbEq(a, b)) n++;
+    });
+    return n;
+  } catch (e) { return 0; }
+}
+function jbEstadoCola() { const n = jbContarPend(); setSync('off', n ? `${n} cambio${n === 1 ? '' : 's'} en cola · se suben solos` : 'Cambios en cola · se suben solos'); }
+function jbPush() {                                                   // anota el cambio en la cola y sube con demora de 1,5 s para juntar cambios seguidos
   if (!jbConfig() || jbApplyingRemote) return;
-  jbRev++; setJbMeta({ dirty: true }); setSync('off', 'Cambios sin subir a Cloudinary…');
-  clearTimeout(jbTimer); jbTimer = setTimeout(jbUpload, 1500);
+  jbRev++; setJbMeta({ dirty: true }); jbEstadoCola();
+  jbAgenda(1500);
 }
 const historialMesesNube = () => +((S.parametros || {}).historialMesesNube ?? 12);
 function historialParaNube(his) {
@@ -669,7 +699,7 @@ async function clFirmar(params, secret) {
 /* ===== Fusión con la nube: antes de subir se trae lo último de la nube y se le suman SOLO tus cambios =====
    Así, si otra persona cargó o editó legajos mientras vos tenías la pantalla abierta, no se pisan: cada legajo
    (y cada campo del legajo) se compara contra la última versión sincronizada (jbBase) y gana el que lo tocó. */
-let jbBase = null, jbSkipMerge = false;
+let jbBase = null, jbBaseObj = null, jbSkipMerge = false, jbFalla = 0, jbVerif = 0;
 const jbSnap = () => JSON.stringify(S);
 const jbEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const jbObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -721,31 +751,42 @@ async function jbTraerNube(cfg) {                                    // -> { env
   if (!data || !Array.isArray(data.empleados)) throw new Error('los datos de la nube no tienen el formato esperado; no se subió nada');
   return { env, data };
 }
-async function jbFusionarAntesDeSubir(cfg) {
-  if (jbSkipMerge) return;
+async function jbFusionarAntesDeSubir(cfg) {                         // devuelve el número de versión que había en la nube
+  if (jbSkipMerge) return 0;
   const nube = await jbTraerNube(cfg);
-  if (!nube || !nube.env.actualizado || nube.env.actualizado === jbMeta().lastRemote) return;   // nadie subió nada desde tu última sincronización
-  const fusion = jbMerge(jbBase ? JSON.parse(jbBase) : null, S, normalize(nube.data));
+  if (!nube) return 0;
+  const nN = +nube.env.n || 0;
+  if (!nube.env.actualizado || nube.env.actualizado === jbMeta().lastRemote) return nN;   // nadie subió nada desde tu última sincronización
+  const fusion = jbMerge(jbBase ? JSON.parse(jbBase) : null, S, normalize(nube.data));    // lo de la nube + lo tuyo que sigue en la cola
   jbApplyingRemote = true;
   try {
     S = normalize(fusion);
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
-    if (UI.detail && UI.detail !== 'new' && !S.empleados.some(x => x.id === UI.detail)) UI.detail = null;
-    if (!(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) { go(UI.tab); paintRespaldo(); }
+    const perdido = !!(UI.detail && UI.detail !== 'new' && !S.empleados.some(x => x.id === UI.detail));
+    if (perdido) UI.detail = null;
+    if (perdido || !jbPantallaOcupada()) { go(UI.tab); paintRespaldo(); }
   } finally { jbApplyingRemote = false; }
-  toast('Se sumaron los cambios de otra persona antes de guardar los tuyos');
+  return nN;
+}
+async function jbVerificar(cfg, stamp) {                             // vuelve a leer la nube: si lo último que hay no es lo tuyo, otra persona subió a la vez
+  await new Promise(r => setTimeout(r, 1200));
+  try {
+    const r = await fetch(`https://res.cloudinary.com/${encodeURIComponent(cfg.cloud)}/raw/upload/${CL_FILE}?_=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return true;                                          // no se pudo comprobar: se da por bueno
+    const env = await r.json();
+    return env.actualizado === stamp || env._local === localId;
+  } catch (e) { return true; }
 }
 async function jbUpload() {
   const cfg = jbConfig(); if (!cfg) return;
-  if (jbBusy) { clearTimeout(jbTimer); jbTimer = setTimeout(jbUpload, 1500); return; }
+  if (jbBusy) { jbAgenda(1500); return; }
   jbBusy = true; const rev = jbRev; setSync('off', 'Subiendo a Cloudinary…');
   try {
     if (!window.crypto || !crypto.subtle) throw new Error('el navegador no permite cifrar (abrí el archivo desde https o localhost)');
-    await jbFusionarAntesDeSubir(cfg);
-    const snap = jbSnap();
-    const stamp = new Date().toISOString();
+    const nPrev = await jbFusionarAntesDeSubir(cfg);
+    const snap = jbSnap(), stamp = new Date().toISOString(), n = Math.max(nPrev, +jbMeta().lastN || 0) + 1;
     const payload = historialMesesNube() ? Object.assign({}, S, { historial: historialParaNube(S.historial) }) : S;
-    const env = Object.assign({ v: 2, actualizado: stamp, _local: localId }, await crEncrypt(await gzComp(JSON.stringify(payload)), cfg.clave));
+    const env = Object.assign({ v: 2, n, actualizado: stamp, _local: localId }, await crEncrypt(await gzComp(JSON.stringify(payload)), cfg.clave));
     const p = { invalidate: 'true', overwrite: 'true', public_id: CL_FILE, timestamp: Math.floor(Date.now() / 1000) };
     const fd = new FormData();
     fd.append('file', new Blob([JSON.stringify(env)], { type: 'application/json' }), CL_FILE);
@@ -755,16 +796,24 @@ async function jbUpload() {
     const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloud)}/raw/upload`, { method: 'POST', body: fd });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
-    jbReady = true; jbBase = snap;
-    if (rev === jbRev) { setJbMeta({ dirty: false, lastRemote: stamp }); setSync('on', 'Guardado en Cloudinary ' + horaAr()); }
-    else { setJbMeta({ lastRemote: stamp }); clearTimeout(jbTimer); jbTimer = setTimeout(jbUpload, 300); }
-  } catch (e) { setSync('err', ('Cloudinary: ' + (e.message || 'no se pudo subir') + ' (quedó guardado en este navegador)').slice(0, 140)); }
-  finally { jbBusy = false; jbSkipMerge = false; }
+    jbReady = true;
+    if (!(await jbVerificar(cfg, stamp)) && ++jbVerif < 3) {          // otra persona subió justo después: los cambios siguen en la cola y se vuelven a fusionar
+      setJbMeta({ lastRemote: stamp, lastN: n }); setSync('off', 'Se guardó a la vez desde otra PC: fusionando de nuevo…'); jbAgenda(2500); return;
+    }
+    jbVerif = 0; jbFalla = 0; jbSetBase(snap);                       // recién acá la cola se da por vaciada
+    if (rev === jbRev) { setJbMeta({ dirty: false, lastRemote: stamp, lastN: n }); setSync('on', 'Guardado en Cloudinary ' + horaAr()); }
+    else { setJbMeta({ lastRemote: stamp, lastN: n }); jbAgenda(300); }
+  } catch (e) {
+    jbFalla++; const ms = Math.min(60000, 3000 * 2 ** Math.min(jbFalla, 5));
+    setSync('err', ('Cloudinary: ' + (e.message || 'no se pudo subir') + ' · los cambios siguen en la cola y se reintentan solos').slice(0, 140));
+    jbAgenda(ms);
+  } finally { jbBusy = false; jbSkipMerge = false; }
 }
 // mode: 'first' (al abrir/conectar), 'auto' (sondeo periódico), 'force' (botón "Traer ahora")
 async function jbPull(mode = 'auto') {
   const cfg = jbConfig(); if (!cfg || jbBusy) return;
   const meta = jbMeta();
+  const rev0 = jbRev;
   if (mode === 'auto' && meta.dirty) return;
   try {
     const r = await fetch(`https://res.cloudinary.com/${encodeURIComponent(cfg.cloud)}/raw/upload/${CL_FILE}?_=${Date.now()}`, { cache: 'no-store' });
@@ -778,8 +827,8 @@ async function jbPull(mode = 'auto') {
     const env = await r.json();
     jbReady = true;
     const propio = env._local === localId;
-    const viejo = mode !== 'force' && env.actualizado && meta.lastRemote && env.actualizado <= meta.lastRemote;
-    if (propio || viejo) { if (!jbBase && !meta.dirty) jbBase = jbSnap(); setSync('on', 'Sincronizado con Cloudinary'); return; }
+    const viejo = mode !== 'force' && ((env.actualizado && env.actualizado === meta.lastRemote) || (env.n != null && meta.lastN != null && +env.n < +meta.lastN));   // se compara por número de versión, no por reloj (cada PC tiene el suyo)
+    if (propio || viejo) { if (!jbBase && !meta.dirty) jbSetBase(jbSnap()); setSync('on', 'Sincronizado con Cloudinary'); return; }
     let data;
     try {
       const pt = await crDecrypt(env, cfg.clave);
@@ -787,11 +836,14 @@ async function jbPull(mode = 'auto') {
       data = JSON.parse(txt);
     } catch (e) { setSync('err', 'Cloudinary: clave incorrecta o datos dañados'); return; }
     if (!data || !Array.isArray(data.empleados)) { setSync('err', 'Cloudinary: los datos de la nube no tienen el formato esperado'); return; }
-    if (mode === 'auto' && document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;   // no pisar lo que se está tipeando
+    const ocupada = mode === 'auto' && jbPantallaOcupada();            // si se está escribiendo se actualizan los datos pero no se redibuja la pantalla
+    if (mode !== 'force' && jbRev !== rev0) { jbAgenda(200); return; }  // mientras bajaba la nube hubo cambios tuyos: primero se fusionan y suben
     const sinSync = !meta.lastRemote && S.empleados.length > 0;
     if (mode === 'force') {
       if (!confirm(`Se van a reemplazar los datos de este navegador por los de la nube (${data.empleados.length} empleados). ¿Continuar?`)) return;
-    } else if (meta.dirty || sinSync) {
+    } else if (meta.dirty) {
+      jbAgenda(200); return;                                          // hay cambios en la cola: se fusionan con la nube y se suben, sin preguntar
+    } else if (sinSync) {
       const ok = confirm(`En la nube hay datos (${data.empleados.length} empleados) distintos a los de este navegador.\n\nAceptar: usar los de la nube y descartar los de este navegador.\nCancelar: conservar los de este navegador y reemplazar los de la nube.\n\nSi dudás, cancelá, exportá un respaldo y volvé a intentar.`);
       if (!ok) { jbPush(); return; }
     }
@@ -803,11 +855,12 @@ async function jbPull(mode = 'auto') {
       const faltantes = historialPropio.filter(h => !idsNube.has(h.id));   // ej. historial viejo recortado al subir a la nube (ver historialMesesNube)
       if (faltantes.length) S.historial = S.historial.concat(faltantes);
       try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
-      jbBase = jbSnap();
-      if (UI.detail && UI.detail !== 'new' && !S.empleados.some(x => x.id === UI.detail)) UI.detail = null;
-      go(UI.tab); paintRespaldo();
+      jbSetBase(jbSnap());
+      const perdido = !!(UI.detail && UI.detail !== 'new' && !S.empleados.some(x => x.id === UI.detail));
+      if (perdido) UI.detail = null;
+      if (perdido || !ocupada) { go(UI.tab); paintRespaldo(); }
     } finally { jbApplyingRemote = false; }
-    setJbMeta({ lastRemote: env.actualizado, dirty: false });
+    setJbMeta({ lastRemote: env.actualizado, lastN: +env.n || 0, dirty: false });
     setSync('on', 'Sincronizado con Cloudinary'); toast('Datos actualizados desde la nube');
   } catch (e) { setSync('err', ('Cloudinary: no se pudo leer (' + (e.message || 'sin conexión') + ')').slice(0, 140)); }
 }
@@ -816,16 +869,30 @@ function jbInit() {
   const cfg = jbConfig();
   if (!cfg) return;
   setSync('off', 'Conectando con Cloudinary…');
-  jbPull('first').then(() => { if (jbMeta().dirty) jbPush(); });
-  jbPoll = setInterval(() => { if (!document.hidden) jbPull('auto'); }, 20000);
+  fotoIdb('get', 'jb_base').then(it => { if (it && it.s && !jbBase) jbBase = it.s; }).catch(() => {})   // recupera la última copia confirmada (la cola pendiente se calcula contra ella)
+    .then(() => jbPull('first')).then(() => { if (jbMeta().dirty) jbPush(); });
+  jbPoll = setInterval(() => {
+    if (document.hidden) return;
+    if (jbMeta().dirty) { if (!jbBusy) jbUpload(); } else jbPull('auto');   // con cambios en cola se reintenta la subida; si no, se mira si hay novedades
+  }, 20000);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && jbConfig()) jbPull('auto'); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && jbConfig()) { if (jbMeta().dirty) jbAgenda(300); else jbPull('auto'); } });
+window.addEventListener('online', () => { if (jbConfig() && jbMeta().dirty) jbAgenda(500); });
+/* Dos pestañas del mismo navegador: lo que guarda una se suma a la otra en vez de pisarse */
+window.addEventListener('storage', ev => {
+  if (ev.key !== KEY || !ev.newValue) return;
+  try {
+    const otra = JSON.parse(ev.newValue); if (!otra || !Array.isArray(otra.empleados)) return;
+    S = normalize(jbMerge(jbBase ? JSON.parse(jbBase) : null, S, normalize(otra)));
+    if (!jbPantallaOcupada()) go(UI.tab);
+  } catch (e) {}
+});
 window.addEventListener('resize', () => { if (UI.tab === 'emp' && !UI.detail) ajustarStickyEmp(); setHH(); });
 function setHH() { const h = document.querySelector('header'); if (h) document.documentElement.style.setProperty('--hh', h.offsetHeight + 'px'); }
 setHH();
 function jbDisconnect() {
   try { localStorage.setItem(JB_KEY, JSON.stringify({ off: true })); localStorage.removeItem(JB_META); } catch (e) {}
-  clearInterval(jbPoll); clearTimeout(jbTimer); jbReady = false; setSync('off', 'Sin sincronización');
+  clearInterval(jbPoll); clearTimeout(jbTimer); jbReady = false; jbBase = null; jbBaseObj = null; fotoIdb('del', 'jb_base'); setSync('off', 'Sin sincronización');
 }
 /* ================= Fotos de perfil (livianas para Cloudinary) =================
    La foto se achica en este navegador (recorte cuadrado de 256 px, JPEG, unos 15–25 KB) y se sube como
@@ -1768,7 +1835,7 @@ function renderDetail() {
   $('#v-emp').innerHTML = `
   <div class="bar detail-bar"><button class="btn" data-act="back">Volver a empleados</button>${isNew ? '' : '<button class="btn" data-act="fichaPrint">Imprimir ficha / PDF</button>'}
     ${isNew ? '' : `<h2 style="margin:0 0 0 6px;align-self:center">${esc(e.apellido)}, ${esc(e.nombre)}</h2><span style="margin:0 auto;align-self:center">${chip(e.estado)}</span>`}
-    <button class="btn primary ${UI.dirty ? 'dirty' : ''}" type="button" style="margin-left:${isNew ? 'auto' : '0'}" data-act="saveEmp" title="Atajo: Ctrl+D">${isNew ? 'Crear empleado' : 'Guardar cambios'}<span class="dirtytxt"> · sin guardar</span></button>
+    <button class="btn primary ${UI.dirty ? 'dirty' : ''}" type="button" style="margin-left:${isNew ? 'auto' : '0'}" data-act="saveEmp" title="Atajo: Ctrl+D">${isNew ? 'Crear empleado' : 'Guardar cambios'}<span class="dirtytxt"> · sin guardar</span></button><button class="btn" type="button" data-act="draftDescartar" ${UI.dirty ? '' : 'hidden'}>Descartar cambios</button>
     ${!isNew && canEgreso ? `<button class="btn primary" data-act="startEgreso">Iniciar egreso y liquidar</button>` : ''}</div>
   <input type="file" id="foto-in" accept="image/*" hidden>
   <div class="cols">
@@ -1869,9 +1936,49 @@ function renderDetail() {
     <div class="card"><h3>Historial</h3><div class="hist">${his.length ? his.map(h => `<p><time>${new Date(h.ts).toLocaleString('es-AR')}</time>${esc(h.texto)}</p>`).join('') : '<p class="muted">Sin movimientos.</p>'}</div></div>
    </div>`}
   </div>`;
+  UI.formBase = formVals($('#emp-form'));                            // cómo estaba el formulario al abrirse: sirve para saber qué cambiaste vos
+  if (!UI.noDraft) draftRestore();
   hxSync();
 }
 function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
+/* ---- Formulario del legajo: borrador automático + solo se guarda lo que cambiaste ---- */
+const formVals = f => { const o = {}; if (f) [...f.elements].forEach(x => { if (x.name) o[x.name] = x.type === 'checkbox' ? x.checked : x.value; }); return o; };
+function formFin(g) {                                                // efectos visuales tras rellenar el formulario
+  const al = g.elements.alta; if (al) { const fa = $('#fecha-alta-fld'), rf = $('#rifl-fld'); if (fa) fa.hidden = !(al.value === 'N' || al.value === 'S'); if (rf) rf.hidden = !!al.value; }
+  const fi = g.elements.fechaIngreso, fp = $('#fin-prueba'); if (fi && fp) fp.value = fi.value ? fdate(finDePrueba(fi.value, S.parametros.mesesPrueba)) : '—';
+}
+function formAplicar(g, ch) {
+  let n = 0;
+  Object.entries(ch).forEach(([name, v]) => { const x = g.elements[name]; if (!x) return; if (x.type === 'checkbox') x.checked = !!v; else x.value = v; n++; });
+  if (n) { formFin(g); UI.dirty = true; paintDirty(); }
+  return n;
+}
+function keepForm(fn) {                                              // refresca el legajo (tras agregar una vacación, un comentario…) sin perder lo que estabas tipeando en el formulario
+  const f = $('#emp-form'), B = UI.formBase, ch = {};
+  if (f && B) { const v = formVals(f); Object.keys(v).forEach(n => { if (v[n] !== B[n]) ch[n] = v[n]; }); }
+  UI.noDraft = true;
+  try { keepScroll(fn); } finally { UI.noDraft = false; }
+  const g = $('#emp-form'); if (g && Object.keys(ch).length) formAplicar(g, ch);
+}
+let draftT = null;
+const draftKey = () => 'draft_' + UI.detail;
+function draftGuardar(ya) {                                          // guarda en esta computadora solo lo que cambiaste respecto de lo guardado
+  clearTimeout(draftT);
+  const hacer = () => {
+    const f = $('#emp-form'); if (!f || !UI.detail || !UI.formBase) return;
+    const v = formVals(f), ch = {}; Object.keys(v).forEach(n => { if (v[n] !== UI.formBase[n]) ch[n] = v[n]; });
+    fotoIdb(Object.keys(ch).length ? 'set' : 'del', draftKey(), { ts: Date.now(), ch });
+  };
+  if (ya) hacer(); else draftT = setTimeout(hacer, 400);
+}
+function draftBorrar(k) { clearTimeout(draftT); fotoIdb('del', 'draft_' + k); }
+async function draftRestore() {
+  const key = draftKey(), it = await fotoIdb('get', key);
+  if (!it || !it.ch) return;
+  if (Date.now() - (it.ts || 0) > 7 * DAY) { fotoIdb('del', key); return; }
+  const f = $('#emp-form'); if (!f || draftKey() !== key || UI.dirty) return;
+  formAplicar(f, it.ch);
+}
 const empActual = () => S.empleados.find(x => x.id === UI.detail);
 
 /* ================= Liquidación ================= */
@@ -3869,6 +3976,7 @@ const ACT = {
     P.urlCumples = v.trim(); save(); renderCal(); toast(P.urlCumples ? 'Enlace guardado' : 'Enlace quitado');
   },
   secsAll: () => { const ds = $$('#emp-form details.sec'), abrir = ds.every(x => !x.open); ds.forEach(x => { x.open = abrir; UI.secs[x.dataset.sec] = abrir; }); },
+  draftDescartar: () => { draftBorrar(UI.detail); UI.dirty = false; if (UI.detail === 'new') UI.fotoNueva = null; keepScroll(renderDetail); toast('Cambios descartados'); },
   saveEmp: () => {
     const f = $('#emp-form'), d = Object.fromEntries(new FormData(f));
     if (!d.nombre.trim() || !d.apellido.trim() || !d.dni.trim()) { toast('Nombre, apellido y DNI son obligatorios.'); return; }
@@ -3886,6 +3994,12 @@ const ACT = {
       libretaSanitariaVenc: d.libretaSanitariaVenc || '', dniVenc: d.dniVenc || '', rifl: !!f.elements.rifl.checked,
       color: prev ? (prev.color || '') : '', destacado: !!f.elements.destacado.checked,
       solicitaAlta: !!f.elements.solicitaAlta.checked, solicitaAumento: !!f.elements.solicitaAumento.checked });
+    if (!isNew && prev && UI.formBase) {                              // solo se pisa lo que cambiaste vos en esta pantalla; el resto queda como esté en el sistema (incluye lo que cargaron otras personas mientras tanto)
+      const B = UI.formBase, igual = n => n in B && !!f.elements[n] && (f.elements[n].type === 'checkbox' ? f.elements[n].checked : f.elements[n].value) === B[n];
+      Object.keys(nuevo).forEach(k => { if (k !== 'sexo' && k !== 'docs' && igual(k)) nuevo[k] = prev[k]; });
+      const dk = {}; Object.keys(DOCS).forEach(k => { dk[k] = igual('doc_' + k) ? !!(prev.docs && prev.docs[k]) : !!nuevo.docs[k]; });
+      nuevo.docs = Object.assign({}, prev.docs, dk);
+    }
     if (isNew) { S.empleados.push(nuevo); log(nuevo.id, `Legajo creado (${ESTADOS[nuevo.estado]})`); if (UI.fotoNueva) { const fb = UI.fotoNueva; UI.fotoNueva = null; fotoGuardar(nuevo, fb); } }
     else {
       const lab = { estado: 'Estado', local: 'Local', razonSocial: 'Razón social', puesto: 'Puesto', categoriaCCT: 'Categoría', sueldoActual: 'Sueldo', modalidad: 'Modalidad', fechaIngreso: 'Fecha de ingreso', alta: 'Alta', fechaAlta: 'Fecha de alta', libretaSanitariaVenc: 'Vto. libreta sanitaria', dniVenc: 'Vto. DNI / precaria' };
@@ -3896,7 +4010,7 @@ const ACT = {
       Object.assign(prev, nuevo);
     }
     registrarBancoNuevo(nuevo.banco);
-    UI.dirty = false; save(); UI.detail = nuevo.id; renderDetail(); window.scrollTo(0, 0); toast(isNew ? 'Legajo creado' : 'Cambios guardados');
+    draftBorrar(isNew ? 'new' : nuevo.id); UI.dirty = false; save(); UI.detail = nuevo.id; renderDetail(); window.scrollTo(0, 0); toast(isNew ? 'Legajo creado' : 'Cambios guardados');
   },
   recElegir: () => { const i = $('#rec-in'); if (i) i.click(); },
   recMasivo: () => recMasivo(),
@@ -3916,7 +4030,7 @@ const ACT = {
   recQuitar: b => {
     const r = (S.recibos || []).find(x => x.id === b.dataset.id); if (!r || !confirm(`¿Quitar el recibo ${r.tipo} ${r.periodo || ''}?`)) return;
     S.recibos = S.recibos.filter(x => x.id !== r.id); recBorrarNube(r.id); fotoIdb('del', 'rec_' + r.id);
-    log(r.empleadoId, `Recibo de sueldo quitado: ${r.tipo} ${r.periodo || ''}`.trim()); save(); keepScroll(renderDetail);
+    log(r.empleadoId, `Recibo de sueldo quitado: ${r.tipo} ${r.periodo || ''}`.trim()); save(); keepForm(renderDetail);
   },
   delEmp: () => {
     const e = empActual(); if (!e || !confirm(`¿Eliminar el legajo de ${e.apellido}, ${e.nombre}? No se puede deshacer.`)) return;
@@ -3929,35 +4043,35 @@ const ACT = {
     if (!per || !(val > 0)) { toast('Completá período y monto.'); return; }
     const ex = S.remuneraciones.find(r => r.empleadoId === e.id && r.periodo === per);
     if (ex) ex.habitual = val; else S.remuneraciones.push({ id: uid(), empleadoId: e.id, periodo: per, habitual: val });
-    save(); keepScroll(renderDetail);
+    save(); keepForm(renderDetail);
   },
-  delRem: b => { S.remuneraciones = S.remuneraciones.filter(r => r.id !== b.dataset.id); save(); keepScroll(renderDetail); },
+  delRem: b => { S.remuneraciones = S.remuneraciones.filter(r => r.id !== b.dataset.id); save(); keepForm(renderDetail); },
   addVac: () => {
     const e = empActual(), d = $('#v-desde').value, h = $('#v-hasta').value;
     if (!d || !h || h < d) { toast('Revisá las fechas: "hasta" no puede ser anterior a "desde".'); return; }
     S.vacaciones.push({ id: uid(), empleadoId: e.id, anio: +d.slice(0, 4), desde: d, hasta: h, dias: dias(pd(d), pd(h)) });
-    log(e.id, `Vacaciones gozadas: ${fdate(d)} al ${fdate(h)}`); save(); keepScroll(renderDetail);
+    log(e.id, `Vacaciones gozadas: ${fdate(d)} al ${fdate(h)}`); save(); keepForm(renderDetail);
   },
-  delVac: b => { S.vacaciones = S.vacaciones.filter(v => v.id !== b.dataset.id); save(); keepScroll(renderDetail); },
+  delVac: b => { S.vacaciones = S.vacaciones.filter(v => v.id !== b.dataset.id); save(); keepForm(renderDetail); },
   addLic: () => {
     const e = empActual(), d = $('#li-desde').value, h = $('#li-hasta').value;
     if (!d || !h || h < d) { toast('Revisá las fechas de la licencia.'); return; }
     S.licencias.push({ id: uid(), empleadoId: e.id, tipo: $('#li-tipo').value, desde: d, hasta: h });
-    log(e.id, `Licencia: ${$('#li-tipo').value}, ${fdate(d)} al ${fdate(h)}`); save(); keepScroll(renderDetail);
+    log(e.id, `Licencia: ${$('#li-tipo').value}, ${fdate(d)} al ${fdate(h)}`); save(); keepForm(renderDetail);
   },
-  delLic: b => { S.licencias = S.licencias.filter(l => l.id !== b.dataset.id); save(); keepScroll(renderDetail); },
+  delLic: b => { S.licencias = S.licencias.filter(l => l.id !== b.dataset.id); save(); keepForm(renderDetail); },
   addSancion: () => {
     const e = empActual(), f = $('#sa-fecha').value, tipo = $('#sa-tipo').value, motivo = $('#sa-motivo').value.trim(), dias = +$('#sa-dias').value || 0;
     if (!f) { toast('Elegí la fecha de la sanción.'); return; }
     S.sanciones.push({ id: uid(), empleadoId: e.id, fecha: f, tipo, motivo, dias: tipo === 'Suspensión' ? dias : 0 });
-    log(e.id, `Sanción: ${tipo}${tipo === 'Suspensión' && dias ? ` (${dias} días)` : ''}${motivo ? ' — ' + motivo : ''}`); save(); keepScroll(renderDetail);
+    log(e.id, `Sanción: ${tipo}${tipo === 'Suspensión' && dias ? ` (${dias} días)` : ''}${motivo ? ' — ' + motivo : ''}`); save(); keepForm(renderDetail);
   },
   addFeriado: () => {
     const e = empActual(), f = $('#fw-fecha').value;
     if (!f) { toast('Elegí la fecha del feriado trabajado.'); return; }
     if (S.novedades.some(n => n.empleadoId === e.id && n.tipo === 'feriado' && n.fecha === f)) { toast('Ese feriado ya está cargado.'); return; }
     S.novedades.push({ id: uid(), empleadoId: e.id, tipo: 'feriado', fecha: f, mes: f.slice(0, 7) });
-    log(e.id, `Feriado trabajado: ${fdate(f)}`); save(); keepScroll(renderDetail);
+    log(e.id, `Feriado trabajado: ${fdate(f)}`); save(); keepForm(renderDetail);
   },
   addHsExtra: () => {
     const e = empActual(), h = +$('#hx-horas').value, motivo = $('#hx-motivo').value.trim();
@@ -3974,7 +4088,7 @@ const ACT = {
     });
     const ult = nuevas[nuevas.length - 1], sig = new Date(ult + 'T00:00:00'); sig.setDate(sig.getDate() + 1);
     hxLast = { id: e.id, fecha: fmtISO(sig) > today() ? today() : fmtISO(sig), motivo };
-    save(); keepScroll(renderDetail);
+    save(); keepForm(renderDetail);
     toast(nuevas.length > 1 ? `${nuevas.length} días de horas extra cargados` : 'Horas extra cargadas');
     setTimeout(() => { const i = $('#hx-horas'); if (i) i.focus(); }, 0);
   },
@@ -3992,17 +4106,17 @@ const ACT = {
     const e = empActual(), mes = $('#nr-mes').value, concepto = $('#nr-conc').value.trim(), monto = +$('#nr-monto').value || 0;
     if (!mes || !(monto > 0)) { toast('Completá el período y un monto mayor a cero.'); return; }
     S.novedades.push({ id: uid(), empleadoId: e.id, tipo: 'nremun', mes, concepto, monto });
-    log(e.id, `Agregado no remunerativo ${fper(mes)}: ${concepto || 'sin concepto'} ${money(monto)}`); save(); keepScroll(renderDetail);
+    log(e.id, `Agregado no remunerativo ${fper(mes)}: ${concepto || 'sin concepto'} ${money(monto)}`); save(); keepForm(renderDetail);
   },
-  delNovedad: b => { S.novedades = S.novedades.filter(n => n.id !== b.dataset.id); save(); keepScroll(renderDetail); },
-  delSancion: b => { S.sanciones = S.sanciones.filter(s => s.id !== b.dataset.id); save(); keepScroll(renderDetail); },
+  delNovedad: b => { S.novedades = S.novedades.filter(n => n.id !== b.dataset.id); save(); keepForm(renderDetail); },
+  delSancion: b => { S.sanciones = S.sanciones.filter(s => s.id !== b.dataset.id); save(); keepForm(renderDetail); },
   addComentario: () => {
     const e = empActual(), texto = $('#co-texto').value.trim();
     if (!texto) { toast('Escribí el comentario antes de agregarlo.'); return; }
     S.comentarios.push({ id: uid(), empleadoId: e.id, ts: new Date().toISOString(), texto });
-    save(); keepScroll(renderDetail);
+    save(); keepForm(renderDetail);
   },
-  delComentario: b => { S.comentarios = S.comentarios.filter(c => c.id !== b.dataset.id); save(); keepScroll(renderDetail); },
+  delComentario: b => { S.comentarios = S.comentarios.filter(c => c.id !== b.dataset.id); save(); keepForm(renderDetail); },
   startEgreso: () => { const e = empActual(); pickEmp(e.id); UI.liqFrom = e.id; UI.detail = null; go('liq'); },
   openLiq: b => { const l = S.liquidaciones.find(x => x.id === b.dataset.id); UI.liqFrom = UI.detail && UI.detail !== 'new' ? UI.detail : null; UI.liq = { id: l.id, empId: l.empleadoId }; UI.detail = null; go('liq'); },
   liqBack: () => {
@@ -4153,7 +4267,7 @@ const ACT = {
     if (cfg.clave.length < 8) { toast('La clave de cifrado debe tener al menos 8 caracteres.'); return; }
     if (!window.crypto || !crypto.subtle) { toast('Este navegador no permite cifrar. Abrí el archivo desde https o localhost.'); return; }
     try { localStorage.setItem(JB_KEY, JSON.stringify(cfg)); localStorage.removeItem(JB_META); } catch (e) { toast('No se pudo guardar la configuración en este navegador.'); return; }
-    jbReady = false; jbInit(); renderPar(); toast('Conectando con Cloudinary…');
+    jbReady = false; jbBase = null; jbBaseObj = null; fotoIdb('del', 'jb_base'); jbInit(); renderPar(); toast('Conectando con Cloudinary…');
   },
   jbSubir: () => { if (!confirm('Se van a reemplazar los datos de la nube por los de este navegador. ¿Continuar?')) return; jbSkipMerge = true; jbPush(); clearTimeout(jbTimer); jbUpload(); },
   jbTraer: () => { jbPull('force'); },
@@ -4191,10 +4305,10 @@ const NAV_ACTS = new Set(['tab', 'back', 'openEmp', 'newEmp', 'openLiq']);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b || !UI.dirty || !NAV_ACTS.has(b.dataset.act)) return;
-  if (!confirm('Tenés cambios sin guardar en el legajo. ¿Salir sin guardar?')) { e.stopPropagation(); e.preventDefault(); } else UI.dirty = false;
+  draftGuardar(true); UI.dirty = false;                              // al salir, lo tipeado queda como borrador en esta computadora: no hace falta preguntar
 }, true);
-const paintDirty = () => { const b = $('[data-act=saveEmp]'); if (b) b.classList.toggle('dirty', !!UI.dirty); };
-document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#emp-form')) { UI.dirty = true; paintDirty(); } });
+const paintDirty = () => { const b = $('[data-act=saveEmp]'); if (b) b.classList.toggle('dirty', !!UI.dirty); const d = $('[data-act=draftDescartar]'); if (d) d.hidden = !UI.dirty; };
+document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#emp-form')) { UI.dirty = true; paintDirty(); draftGuardar(); } });
 // Ctrl+D (Cmd+D en Mac) guarda el legajo abierto; pisa el atajo de "agregar a marcadores" del navegador solo en esa pantalla.
 document.addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'd') return;
@@ -4223,7 +4337,7 @@ document.addEventListener('change', e => {
     UI.dirty = true; paintDirty();
   }
 });
-window.addEventListener('beforeunload', e => { if (UI.dirty) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('pagehide', () => { if (UI.dirty) draftGuardar(true); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr[data-act]')) e.target.click(); });
 const UC_EXCLUDE = new Set(['email', 'date', 'month', 'number', 'search', 'password', 'checkbox', 'radio', 'file', 'color', 'time', 'datetime-local', 'range', 'url']);
 document.addEventListener('input', e => {

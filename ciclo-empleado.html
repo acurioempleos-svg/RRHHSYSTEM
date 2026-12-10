@@ -420,6 +420,7 @@ const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const dias = (a, b) => Math.round((b - a) / DAY) + 1;                 // inclusive
 const fmtISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const ym = d => fmtISO(d).slice(0, 7);
+const susRango = s => { const n = +s.dias > 0 ? +s.dias : 1; let h = s.hasta; if (!h) { const x = pd(s.fecha); x.setDate(x.getDate() + n - 1); h = fmtISO(x); } return [s.fecha, h]; };   // suspensión: desde/hasta (si es un registro viejo sin 'hasta', se arma con los días)
 const mejor = (rem, desde, hasta) =>
   Math.max(0, ...rem.filter(r => r.periodo >= desde && r.periodo <= hasta).map(r => +r.habitual || 0));
 const mesesEntre = (a, b) => {
@@ -1303,6 +1304,7 @@ function lineChart(points, { w = 560, h = 150, fmtY = n => n } = {}) {    // poi
 }
 const log = (empleadoId, texto) => S.historial.push({ id: uid(), empleadoId, ts: new Date().toISOString(), texto });
 
+const LIC_TIPOS = ['Enfermedad', 'Accidente', 'Maternidad / paternidad', 'Estudio', 'Matrimonio', 'Fallecimiento de familiar', 'Donación de sangre', 'Trámite / citación', 'Sin goce de sueldo', 'Otra'];
 const ESTADOS = { candidato: 'Candidato', preingreso: 'Preingreso', activo: 'Activo', licencia: 'En licencia', egreso: 'Egreso en curso', liquidado: 'Liquidado', archivado: 'Archivado' };
 const TIPOS = { renuncia: 'Renuncia', despido_con_causa: 'Despido con causa', despido_sin_causa: 'Despido sin causa', despido_indirecto: 'Despido indirecto', abandono_trabajo: 'Abandono de trabajo', mutuo_acuerdo: 'Mutuo acuerdo (art. 241)', fin_prueba: 'Fin de período de prueba (art. 92 bis)', jubilacion: 'Intimación / retiro por jubilación', fallecimiento: 'Fallecimiento', renuncia_dias: 'Renuncia – pago de días trabajados', desvinculacion_dias: 'Desvinculación – pago de días trabajados' };
 const LIQ_ESTADOS = { borrador: 'Borrador', aprobada: 'Aprobada', pagada: 'Pagada', cerrada: 'Cerrada' };
@@ -1893,8 +1895,9 @@ function renderDetail() {
       ${vac.length ? `<table style="margin-top:10px"><tbody>${vac.map(v => `<tr><td>${fdate(v.desde)} al ${fdate(v.hasta)}</td><td class="num">${v.dias} días</td><td class="num"><button class="btn sm danger" data-act="delVac" data-id="${v.id}">Quitar</button></td></tr>`).join('')}</tbody></table>` : ''}
     </div>
     <div class="card"><h3>Licencias y ausencias</h3>
-      <div class="row"><label class="fld"><span>Tipo</span><select id="li-tipo">${['Enfermedad', 'Accidente', 'Maternidad / paternidad', 'Estudio', 'Sin goce de sueldo', 'Otra'].map(t => `<option>${t}</option>`).join('')}</select></label><label class="fld"><span>Desde</span><input type="date" id="li-desde"></label><label class="fld"><span>Hasta</span><input type="date" id="li-hasta"></label><button class="btn" data-act="addLic">Agregar</button></div>
-      ${lic.length ? `<table style="margin-top:10px"><tbody>${lic.map(l => `<tr><td>${esc(l.tipo)}</td><td>${fdate(l.desde)} al ${fdate(l.hasta)}</td><td class="num"><button class="btn sm danger" data-act="delLic" data-id="${l.id}">Quitar</button></td></tr>`).join('')}</tbody></table>` : ''}
+      <p class="muted" style="margin-top:0">Cargá acá las ausencias justificadas (enfermedad, duelo, matrimonio, examen, etc.): <b>no se descuentan</b> del sueldo y figuran en Observaciones de la planilla. Solo la licencia <b>sin goce de sueldo</b> se descuenta. Si es un solo día, dejá "Hasta" vacío.</p>
+      <div class="row"><label class="fld"><span>Tipo</span><select id="li-tipo">${LIC_TIPOS.map(t => `<option>${t}</option>`).join('')}</select></label><label class="fld"><span>Desde</span><input type="date" id="li-desde"></label><label class="fld"><span>Hasta (opcional)</span><input type="date" id="li-hasta"></label><label class="fld" style="flex:1 1 180px"><span>Motivo / observación</span><input type="text" id="li-motivo" maxlength="120" placeholder="Ej.: certificado médico, examen final…"></label><label class="fld" style="flex:0 0 auto"><span>Certificado</span><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="li-cert"> Presentó comprobante</label></label><button class="btn" data-act="addLic">Agregar</button></div>
+      ${lic.length ? `<table style="margin-top:10px"><tbody>${lic.map(l => { const n = dias(pd(l.desde), pd(l.hasta || l.desde)), sg = l.tipo === 'Sin goce de sueldo'; return `<tr><td>${esc(l.tipo)}<div class="muted">${sg ? 'Sin goce: se descuenta' : 'Justificada: no se descuenta'}${l.cert ? ' · con certificado' : ''}${l.motivo ? ' · ' + esc(l.motivo) : ''}</div></td><td>${l.hasta && l.hasta !== l.desde ? `${fdate(l.desde)} al ${fdate(l.hasta)}` : fdate(l.desde)}</td><td class="num">${n} ${n === 1 ? 'día' : 'días'}</td><td class="num"><button class="btn sm danger" data-act="delLic" data-id="${l.id}">Quitar</button></td></tr>`; }).join('')}</tbody></table>` : ''}
     </div>
     <div class="card"><h3>Feriados trabajados</h3>
       <p class="muted" style="margin-top:0">Cada feriado trabajado suma un jornal adicional (sueldo ÷ 30${jornal ? ' = ' + money(jornal) : ''}). Va a la columna FERIADO de la planilla de sueldos y a la liquidación final.</p>
@@ -1921,10 +1924,11 @@ function renderDetail() {
       <div class="row"><label class="fld"><span>Período</span><input type="month" id="nr-mes" value="${today().slice(0, 7)}"></label><label class="fld"><span>Concepto</span><input type="text" id="nr-conc" placeholder="Ej.: viáticos"></label><label class="fld"><span>Monto</span><input type="number" id="nr-monto" step="0.01" min="0"></label><button class="btn" data-act="addNRem">Agregar</button></div>
       ${nre.length ? `<table style="margin-top:10px"><tbody>${nre.map(n => `<tr><td>${fper(n.mes)}</td><td>${esc(n.concepto || 'Agregado no remunerativo')}</td><td class="num">${money(n.monto)}</td><td class="num"><button class="btn sm danger" data-act="delNovedad" data-id="${n.id}">Quitar</button></td></tr>`).join('')}</tbody></table>` : ''}
     </div>
-    <div class="card"><h3>Sanciones y apercibimientos</h3>
-      <div class="row"><label class="fld"><span>Tipo</span><select id="sa-tipo">${SANC_TIPOS.map(t => `<option>${t}</option>`).join('')}</select></label><label class="fld"><span>Fecha</span><input type="date" id="sa-fecha" value="${today()}"></label><label class="fld"><span>Días (si es suspensión)</span><input type="number" id="sa-dias" min="0" step="1" value="0"></label><button class="btn" data-act="addSancion">Agregar</button></div>
+    <div class="card"><h3>Apercibimientos y suspensiones</h3>
+      <p class="muted" style="margin-top:0">Elegí <b>Apercibimiento</b> o <b>Suspensión</b>. La suspensión se descuenta del sueldo del mes: cargá "Desde" y "Hasta" (los días se calculan solos) o, si preferís, la fecha de inicio y la cantidad de días.</p>
+      <div class="row"><label class="fld"><span>Tipo</span><select id="sa-tipo">${SANC_TIPOS.map(t => `<option>${t}</option>`).join('')}</select></label><label class="fld"><span>Fecha / desde</span><input type="date" id="sa-fecha" value="${today()}"></label><label class="fld"><span>Hasta (solo suspensión)</span><input type="date" id="sa-hasta"></label><label class="fld"><span>Días (si no ponés "Hasta")</span><input type="number" id="sa-dias" min="0" step="1" value="0"></label><button class="btn" data-act="addSancion">Agregar</button></div>
       <label class="fld full" style="margin-top:8px"><span>Motivo</span><input type="text" id="sa-motivo" placeholder="Descripción breve"></label>
-      ${sanc.length ? `<table style="margin-top:10px"><tbody>${sanc.map(s => `<tr><td>${fdate(s.fecha)}</td><td>${esc(s.tipo)}${s.tipo === 'Suspensión' && s.dias ? ` (${s.dias} días)` : ''}<div class="muted">${esc(s.motivo || '')}</div></td><td class="num"><button class="btn sm danger" data-act="delSancion" data-id="${s.id}">Quitar</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin-bottom:0">Sin sanciones registradas.</p>'}
+      ${sanc.length ? `<table style="margin-top:10px"><tbody>${sanc.map(s => `<tr><td>${fdate(s.fecha)}</td><td>${esc(s.tipo)}${s.tipo === 'Suspensión' && s.dias ? ` (${s.dias} ${+s.dias === 1 ? 'día' : 'días'}${susRango(s)[1] !== s.fecha ? `, hasta el ${fdate(susRango(s)[1])}` : ''})` : ''}<div class="muted">${esc(s.motivo || '')}</div></td><td class="num"><button class="btn sm danger" data-act="delSancion" data-id="${s.id}">Quitar</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin-bottom:0">Sin sanciones registradas.</p>'}
     </div>
     ${isNew ? '' : recibosCard(e)}
     ${liqs.length ? `<div class="card"><h3>Liquidaciones</h3><table><tbody>${liqs.map(l => `<tr><td>${fdate(l.inputs.fecha)}</td><td>${esc(TIPOS[l.inputs.tipo])}</td><td class="num">${money(totalDe(l.result))}</td><td>${liqChip(l.estado)}</td><td class="num"><button class="btn sm" data-act="openLiq" data-id="${l.id}">Abrir</button></td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -1990,7 +1994,7 @@ function ausAuto(empId, fecha) {
   const sol = (d, h) => { const a = d > ini ? d : ini, b = h < fin ? h : fin; return b >= a ? dias(pd(a), pd(b)) : 0; };
   let n = 0;
   S.licencias.filter(l => l.empleadoId === empId && l.tipo === 'Sin goce de sueldo').forEach(l => { n += sol(l.desde, l.hasta); });
-  S.sanciones.filter(x => x.empleadoId === empId && x.tipo === 'Suspensión' && +x.dias > 0 && x.fecha >= ini && x.fecha <= fin).forEach(x => { n += +x.dias; });
+  S.sanciones.filter(x => x.empleadoId === empId && x.tipo === 'Suspensión' && +x.dias > 0).forEach(x => { const r = susRango(x); n += sol(r[0], r[1]); });
   return n;
 }
 function nremLiqHtml(list, dis) {
@@ -2920,7 +2924,8 @@ const calPersonal = local => S.empleados.filter(e => ['activo', 'licencia'].incl
 function calIdx() {
   const m = new Map(), add = (id, r) => { if (!m.has(id)) m.set(id, []); m.get(id).push(r); };
   S.vacaciones.forEach(v => add(v.empleadoId, { tipo: 'Vacaciones', desde: v.desde, hasta: v.hasta }));
-  S.licencias.forEach(l => add(l.empleadoId, { tipo: l.tipo || 'Licencia', desde: l.desde, hasta: l.hasta }));
+  S.licencias.forEach(l => add(l.empleadoId, { tipo: l.tipo || 'Licencia', desde: l.desde, hasta: l.hasta || l.desde }));
+  S.sanciones.filter(x => x.tipo === 'Suspensión' && +x.dias > 0).forEach(x => { const r = susRango(x); add(x.empleadoId, { tipo: 'Suspensión', desde: r[0], hasta: r[1] }); });
   return m;
 }
 const calNom = e => `${e.apellido || ''}, ${e.nombre || ''}`;
@@ -3016,10 +3021,10 @@ function planillaDatos(mes) {
     S.licencias.filter(l => l.empleadoId === e.id).forEach(l => {
       const n = solape(l.desde, l.hasta); if (!n) return;
       if (l.tipo === 'Sin goce de sueldo') { aus += n; notas.push(`Licencia sin goce ${n} d (${rango(l.desde, l.hasta)})`); }
-      else notas.push(`Licencia ${String(l.tipo).toLowerCase()} ${n} d (${rango(l.desde, l.hasta)}), no descontada`);
+      else notas.push(`Licencia ${String(l.tipo).toLowerCase()} ${n} d (${rango(l.desde, l.hasta)}), justificada, no descontada${l.cert ? ', con certificado' : ''}${l.motivo ? ': ' + l.motivo : ''}`);
     });
-    S.sanciones.filter(s => s.empleadoId === e.id && s.tipo === 'Suspensión' && +s.dias > 0 && s.fecha >= ini && s.fecha <= fin)
-      .forEach(s => { aus += +s.dias; notas.push(`Suspensión ${s.dias} d (${fdate(s.fecha)})`); });
+    S.sanciones.filter(s => s.empleadoId === e.id && s.tipo === 'Suspensión' && +s.dias > 0)
+      .forEach(s => { const r = susRango(s), n = solape(r[0], r[1]); if (!n) return; aus += n; notas.push(`Suspensión ${n} d (${rango(r[0], r[1])})`); });
     const fer = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'feriado' && n.fecha >= ini && n.fecha <= fin);
     const nre = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'nremun' && n.mes === mes);
     const hxs = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'hsextra' && (n.mes === mes || (n.fecha >= ini && n.fecha <= fin))).sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -3500,7 +3505,7 @@ async function pdfEmpInforme(c) {
   });
   if (T('licencias')) {
     const a = S.licencias.filter(l => byId.has(l.empleadoId) && (!rango || solapa(l.desde, l.hasta)));
-    secs.push({ t: 'Licencias', n: cnt(a), head: ['Desde', 'Hasta', 'Días', 'Tipo', 'Empleado', 'Local', 'Puesto'], body: ordena(a.map(l => { const e = byId.get(l.empleadoId); return { e, f: l.desde, r: [fdate(l.desde), fdate(l.hasta), l.hasta ? dias(l.desde, l.hasta) : '—', l.tipo || '—', nm(e), lc(e), e.puesto || '—'] }; })), loc: 5, ctr: [0, 1, 2], cols: { 0: { cellWidth: 62 }, 1: { cellWidth: 62 }, 2: { cellWidth: 36 } }, vacio: 'No hay licencias en ese período.' });
+    secs.push({ t: 'Licencias', n: cnt(a), head: ['Desde', 'Hasta', 'Días', 'Tipo', 'Empleado', 'Local', 'Puesto'], body: ordena(a.map(l => { const e = byId.get(l.empleadoId); return { e, f: l.desde, r: [fdate(l.desde), fdate(l.hasta), l.hasta ? dias(l.desde, l.hasta) : '—', (l.tipo || '—') + (l.motivo ? ' – ' + l.motivo : ''), nm(e), lc(e), e.puesto || '—'] }; })), loc: 5, ctr: [0, 1, 2], cols: { 0: { cellWidth: 62 }, 1: { cellWidth: 62 }, 2: { cellWidth: 36 } }, vacio: 'No hay licencias en ese período.' });
     kp.push({ l: 'Licencias', v: a.length, c: P.blue });
   }
   if (T('vacaciones')) {
@@ -4054,17 +4059,23 @@ const ACT = {
   },
   delVac: b => { S.vacaciones = S.vacaciones.filter(v => v.id !== b.dataset.id); save(); keepForm(renderDetail); },
   addLic: () => {
-    const e = empActual(), d = $('#li-desde').value, h = $('#li-hasta').value;
-    if (!d || !h || h < d) { toast('Revisá las fechas de la licencia.'); return; }
-    S.licencias.push({ id: uid(), empleadoId: e.id, tipo: $('#li-tipo').value, desde: d, hasta: h });
-    log(e.id, `Licencia: ${$('#li-tipo').value}, ${fdate(d)} al ${fdate(h)}`); save(); keepForm(renderDetail);
+    const e = empActual(), d = $('#li-desde').value, h = $('#li-hasta').value || d;
+    if (!d || h < d) { toast('Revisá las fechas de la licencia.'); return; }
+    const motivo = ($('#li-motivo').value || '').trim(), cert = $('#li-cert').checked;
+    S.licencias.push({ id: uid(), empleadoId: e.id, tipo: $('#li-tipo').value, desde: d, hasta: h, motivo, cert });
+    log(e.id, `Licencia: ${$('#li-tipo').value}, ${d === h ? fdate(d) : fdate(d) + ' al ' + fdate(h)}${motivo ? ' (' + motivo + ')' : ''}${cert ? ', con certificado' : ''}`); save(); keepForm(renderDetail);
   },
   delLic: b => { S.licencias = S.licencias.filter(l => l.id !== b.dataset.id); save(); keepForm(renderDetail); },
   addSancion: () => {
-    const e = empActual(), f = $('#sa-fecha').value, tipo = $('#sa-tipo').value, motivo = $('#sa-motivo').value.trim(), dias = +$('#sa-dias').value || 0;
+    const e = empActual(), f = $('#sa-fecha').value, tipo = $('#sa-tipo').value, motivo = $('#sa-motivo').value.trim(), hasta = $('#sa-hasta').value, esSus = tipo === 'Suspensión';
+    let nd = +$('#sa-dias').value || 0;
     if (!f) { toast('Elegí la fecha de la sanción.'); return; }
-    S.sanciones.push({ id: uid(), empleadoId: e.id, fecha: f, tipo, motivo, dias: tipo === 'Suspensión' ? dias : 0 });
-    log(e.id, `Sanción: ${tipo}${tipo === 'Suspensión' && dias ? ` (${dias} días)` : ''}${motivo ? ' — ' + motivo : ''}`); save(); keepForm(renderDetail);
+    if (esSus && hasta) { if (hasta < f) { toast('Revisá las fechas de la suspensión.'); return; } nd = dias(pd(f), pd(hasta)); }
+    if (esSus && !(nd > 0)) { toast('Indicá hasta qué fecha dura la suspensión o cuántos días son.'); return; }
+    const reg = { id: uid(), empleadoId: e.id, fecha: f, tipo, motivo, dias: esSus ? nd : 0 };
+    if (esSus) reg.hasta = susRango({ fecha: f, dias: nd, hasta })[1];
+    S.sanciones.push(reg);
+    log(e.id, `Sanción: ${tipo}${esSus ? ` (${nd} ${nd === 1 ? 'día' : 'días'}, ${fdate(f)} al ${fdate(reg.hasta)})` : ''}${motivo ? ' — ' + motivo : ''}`); save(); keepForm(renderDetail);
   },
   addFeriado: () => {
     const e = empActual(), f = $('#fw-fecha').value;
@@ -4183,7 +4194,7 @@ const ACT = {
     d.innerHTML = `${fotoUrl(e) ? `<img src="${fotoUrl(e)}" alt="" style="float:right;width:90px;height:90px;object-fit:cover;border-radius:8px">` : ''}<h2>Ficha del legajo ${esc(e.legajo)} — ${esc(e.apellido)}, ${esc(e.nombre)}</h2><p class="muted">Emitida el ${fdate(today())}</p>
       <table><tbody>${fila('DNI', e.dni)}${fila('CUIL', e.cuil)}${fila('Fecha de nacimiento', e.fechaNac ? fdate(e.fechaNac) : '')}${fila('Teléfono', e.tel)}${fila('Email', e.email)}${fila('Domicilio', e.domicilio)}${fila('Código postal', e.codPostal)}${fila('Contacto de emergencia', [e.emergenciaNombre, e.emergenciaTel].filter(Boolean).join(' — '))}${fila('Estado', ESTADOS[e.estado])}${fila('Razón social', e.razonSocial)}${fila('Local', e.local)}${fila('Puesto', e.puesto)}${fila('Categoría CCT', e.categoriaCCT)}${fila('Modalidad', e.modalidad)}${fila('Alta', e.alta)}${fila('Fecha de ingreso', e.fechaIngreso ? fdate(e.fechaIngreso) : '')}${fila('Fin de prueba', e.fechaIngreso ? fdate(finPruebaDe(e)) : '')}${fila('Sueldo', e.sueldoActual ? money(e.sueldoActual) : '')}${fila('Banco / CBU', [e.banco, e.cbu].filter(Boolean).join(' — '))}${fila('Venc. DNI / precaria', e.dniVenc ? fdate(e.dniVenc) : '')}${fila('Venc. libreta sanitaria', e.libretaSanitariaVenc ? fdate(e.libretaSanitariaVenc) : '')}${fila('Documentación', Object.entries(DOCS).map(([k, v]) => `${v}: ${e.docs?.[k] ? 'sí' : 'no'}`).join(' · '))}${sv ? fila('Vacaciones ' + sv.anio, `corresponden ${sv.corresp}, gozadas ${sv.goz}, restantes ${sv.rest}`) : ''}</tbody></table>
       ${lst('Vacaciones gozadas', by(S.vacaciones, 'desde'), v => `<tr><td>${fdate(v.desde)} al ${fdate(v.hasta)}</td><td>${v.dias} días</td></tr>`)}
-      ${lst('Licencias', by(S.licencias, 'desde'), l => `<tr><td>${esc(l.tipo)}</td><td>${fdate(l.desde)} al ${fdate(l.hasta)}</td></tr>`)}
+      ${lst('Licencias', by(S.licencias, 'desde'), l => `<tr><td>${esc(l.tipo)}${l.motivo ? ' – ' + esc(l.motivo) : ''}</td><td>${fdate(l.desde)} al ${fdate(l.hasta)}</td></tr>`)}
       ${lst('Sanciones', by(S.sanciones, 'fecha'), x => `<tr><td>${fdate(x.fecha)}</td><td>${esc(x.tipo)}</td><td>${esc(x.motivo || '')}</td></tr>`)}`;
     $('#v-emp').appendChild(d); imprimirSolo('#ficha', () => d.remove());
   },

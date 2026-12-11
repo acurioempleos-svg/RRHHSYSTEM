@@ -1277,6 +1277,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const money = n => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(n || 0);
 const fdate = s => s ? s.split('-').reverse().join('/') : '—';
 const fper = s => s ? s.split('-').reverse().join('/') : '—';
+/* Ciclo de pago de hs extra y feriados: del 21 del mes anterior al 20 del mes de pago */
+const mesPagoDe = f => { const [y, m, d] = String(f || '').split('-').map(Number); if (!y || !m) return ''; const t = d >= 21 ? new Date(y, m, 1) : new Date(y, m - 1, 1); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); };
+const cicloDe = mes => { const [y, m] = mes.split('-').map(Number), p2 = n => String(n).padStart(2, '0'), a = new Date(y, m - 2, 21); return { ini: a.getFullYear() + '-' + p2(a.getMonth() + 1) + '-21', fin: mes + '-20' }; };
+const cicloTxt = mes => { const c = cicloDe(mes); return `${fper(mes)} (del ${c.ini.slice(8)}/${c.ini.slice(5, 7)} al ${c.fin.slice(8)}/${c.fin.slice(5, 7)})`; };
 const today = () => fmtISO(new Date());
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 let toastT; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2800); }
@@ -1823,9 +1827,9 @@ function renderDetail() {
   const jornal = (+e.sueldoActual || 0) / 30;
   const hx = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'hsextra').sort((a, b) => b.fecha.localeCompare(a.fecha));
   const vHora = jornal / 8, vHx = vHora * 1.5;
-  const hxMeses = [...new Set(hx.map(n => n.mes))];
-  const hxHtml = hxMeses.map(m => { const del = hx.filter(n => n.mes === m), th = del.reduce((t, n) => t + (+n.horas || 0), 0);
-    return `<tr class="hx-mes"><td colspan="2"><b>${fper(m)}</b></td><td class="muted">${del.length} ${del.length === 1 ? 'día' : 'días'}</td><td class="num"><b>${th} hs</b></td><td class="num"><b>${money(th * vHx)}</b></td><td></td></tr>`
+  const hxMeses = [...new Set(hx.map(n => mesPagoDe(n.fecha)))];
+  const hxHtml = hxMeses.map(m => { const del = hx.filter(n => mesPagoDe(n.fecha) === m), th = del.reduce((t, n) => t + (+n.horas || 0), 0);
+    return `<tr class="hx-mes"><td colspan="2"><b>${cicloTxt(m)}</b></td><td class="muted">${del.length} ${del.length === 1 ? 'día' : 'días'}</td><td class="num"><b>${th} hs</b></td><td class="num"><b>${money(th * vHx)}</b></td><td></td></tr>`
       + del.map(n => `<tr><td>${fdate(n.fecha)}</td><td class="num">${+n.horas} hs</td><td>${esc(n.motivo || '—')}</td><td></td><td class="num">${money((+n.horas || 0) * vHx)}</td><td class="num"><button class="btn sm danger" data-act="delNovedad" data-id="${n.id}" aria-label="Quitar horas extra del ${fdate(n.fecha)}">Quitar</button></td></tr>`).join(''); }).join('');
   const liqs = S.liquidaciones.filter(l => l.empleadoId === e.id);
   const canEgreso = ['activo', 'licencia', 'egreso'].includes(e.estado);
@@ -1900,12 +1904,12 @@ function renderDetail() {
       ${lic.length ? `<table style="margin-top:10px"><tbody>${lic.map(l => { const n = dias(pd(l.desde), pd(l.hasta || l.desde)), sg = l.tipo === 'Sin goce de sueldo'; return `<tr><td>${esc(l.tipo)}<div class="muted">${sg ? 'Sin goce: se descuenta' : 'Justificada: no se descuenta'}${l.cert ? ' · con certificado' : ''}${l.motivo ? ' · ' + esc(l.motivo) : ''}</div></td><td>${l.hasta && l.hasta !== l.desde ? `${fdate(l.desde)} al ${fdate(l.hasta)}` : fdate(l.desde)}</td><td class="num">${n} ${n === 1 ? 'día' : 'días'}</td><td class="num"><button class="btn sm danger" data-act="delLic" data-id="${l.id}">Quitar</button></td></tr>`; }).join('')}</tbody></table>` : ''}
     </div>
     <div class="card"><h3>Feriados trabajados</h3>
-      <p class="muted" style="margin-top:0">Cada feriado trabajado suma un jornal adicional (sueldo ÷ 30${jornal ? ' = ' + money(jornal) : ''}). Va a la columna FERIADO de la planilla de sueldos y a la liquidación final.</p>
+      <p class="muted" style="margin-top:0">Cada feriado trabajado suma un jornal adicional (sueldo ÷ 30${jornal ? ' = ' + money(jornal) : ''}). Va a la columna FERIADO de la planilla de sueldos y a la liquidación final. Se paga con el sueldo del mes en cuyo ciclo cae (del 21 de un mes al 20 del siguiente).</p>
       <div class="row"><label class="fld"><span>Fecha del feriado</span><input type="date" id="fw-fecha"></label><button class="btn" data-act="addFeriado">Agregar</button></div>
       ${fer.length ? `<table style="margin-top:10px"><tbody>${fer.map(n => `<tr><td>${fdate(n.fecha)}${esFeriado(n.fecha) ? '' : '<div class="muted">No figura como feriado nacional</div>'}</td><td class="num">${money(jornal)}</td><td class="num"><button class="btn sm danger" data-act="delNovedad" data-id="${n.id}">Quitar</button></td></tr>`).join('')}</tbody></table>` : ''}
     </div>
     <div class="card"><h3>Horas extra</h3>
-      <p class="muted" style="margin-top:0">Cargá cada día trabajado de más, con sus horas y el motivo. Se pagan a la hora × 1,5${vHora ? ` (sueldo ÷ 30 ÷ 8 = ${money(vHora)} por hora; hora extra = ${money(vHx)})` : ' (falta el sueldo en el legajo para calcular el costo)'}. Se suman por mes y van a la columna HS EXTRA de la planilla de sueldos.</p>
+      <p class="muted" style="margin-top:0">Cargá cada día trabajado de más, con sus horas y el motivo. Se pagan a la hora × 1,5${vHora ? ` (sueldo ÷ 30 ÷ 8 = ${money(vHora)} por hora; hora extra = ${money(vHx)})` : ' (falta el sueldo en el legajo para calcular el costo)'}. Se suman por ciclo de pago (del 21 de un mes al 20 del siguiente: las del 21 en adelante van al sueldo del mes siguiente) y van a la columna HS EXTRA de la planilla de sueldos.</p>
       <div class="hx-q" id="hx-box" data-vhx="${vHx}">
         <div class="hx-r1">
           <label class="fld"><span>Día <b id="hx-dow" class="muted" style="font-weight:400"></b></span><input type="date" id="hx-fecha" value="${hxF}"></label>
@@ -2211,7 +2215,7 @@ function renderLiq() {
 }
 
 const novMes = (empId, fecha) => { const m = String(fecha || '').slice(0, 7);
-  return { feriados: S.novedades.filter(n => n.empleadoId === empId && n.tipo === 'feriado' && n.mes === m).length,
+  return { feriados: S.novedades.filter(n => n.empleadoId === empId && n.tipo === 'feriado' && mesPagoDe(n.fecha) === mesPagoDe(fecha) && n.fecha <= String(fecha || '')).length,
            nremun: S.novedades.filter(n => n.empleadoId === empId && n.tipo === 'nremun' && n.mes === m).map(n => ({ concepto: n.concepto, monto: n.monto })) }; };
 // Lista de motivos para elegir (la de Parámetros). Si una liquidación ya guardada tiene un motivo que después se sacó de la lista, se sigue mostrando.
 function motivosLiq(actual) {
@@ -2780,7 +2784,7 @@ function renderPar() {
   </div>
   <div class="card">
     <h2>Planilla de sueldos (Excel)</h2>
-    <p class="muted" style="margin-top:0">Arma una planilla con el mismo formato que SUELDO_SEPTIEMBRE: una fila por colaborador en nómina (activos y en licencia), agrupados por local y pintados con el color de su local, con un resumen al final por local (sueldos, hs extra, vacaciones, no remunerativas, feriados, descuentos, %ITC, total, adelantos, transferencia y efectivo) y su total; si hay un local Intercompany, su costo se reparte entre los demás según el % de la columna Q. Toma del programa legajo, nombre, local, ingreso y sueldo, y del mes elegido las vacaciones (P.VAC) y los ausentes (licencia sin goce y suspensiones). Del legajo toma también feriados, hs extra y no remunerativo. Transferencia, adelantos y presentismo quedan vacíos para completar en Excel; las fórmulas calculan solas.</p>
+    <p class="muted" style="margin-top:0">Arma una planilla con el mismo formato que SUELDO_SEPTIEMBRE: una fila por colaborador en nómina (activos y en licencia), agrupados por local y pintados con el color de su local, con un resumen al final por local (sueldos, hs extra, vacaciones, no remunerativas, feriados, descuentos, %ITC, total, adelantos, transferencia y efectivo) y su total; si hay un local Intercompany, su costo se reparte entre los demás según el % de la columna Q. Toma del programa legajo, nombre, local, ingreso y sueldo, y del mes elegido las vacaciones (P.VAC) y los ausentes (licencia sin goce y suspensiones). Del legajo toma también feriados, hs extra (del 21 del mes anterior al 20 del mes elegido) y no remunerativo. Transferencia, adelantos y presentismo quedan vacíos para completar en Excel; las fórmulas calculan solas.</p>
     <div class="frm"><label class="fld"><span>Mes</span><input type="month" id="pl-mes" value="${esc(UI.planillaMes || today().slice(0, 7))}"></label></div>
     <div style="margin-top:14px"><button class="btn primary" type="button" data-act="planillaSueldos">Descargar planilla de sueldos</button></div>
   </div>
@@ -3009,7 +3013,7 @@ const DOW_CAL = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const MESES_ES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 function planillaDatos(mes) {
   const [Y, M] = mes.split('-').map(Number);
-  const ini = mes + '-01', fin = fmtISO(new Date(Y, M, 0));
+  const ini = mes + '-01', fin = fmtISO(new Date(Y, M, 0)), ciclo = cicloDe(mes);   // ciclo de hs extra y feriados: 21 del mes anterior al 20
   const solape = (d, h) => { const a = d > ini ? d : ini, b = h < fin ? h : fin; return b >= a ? dias(pd(a), pd(b)) : 0; };
   const rango = (d, h) => d === h ? fdate(d) : `${fdate(d)} al ${fdate(h)}`;
   const ordL = ordenLocales();
@@ -3025,9 +3029,9 @@ function planillaDatos(mes) {
     });
     S.sanciones.filter(s => s.empleadoId === e.id && s.tipo === 'Suspensión' && +s.dias > 0)
       .forEach(s => { const r = susRango(s), n = solape(r[0], r[1]); if (!n) return; aus += n; notas.push(`Suspensión ${n} d (${rango(r[0], r[1])})`); });
-    const fer = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'feriado' && n.fecha >= ini && n.fecha <= fin);
+    const fer = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'feriado' && n.fecha >= ciclo.ini && n.fecha <= ciclo.fin);
     const nre = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'nremun' && n.mes === mes);
-    const hxs = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'hsextra' && (n.mes === mes || (n.fecha >= ini && n.fecha <= fin))).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const hxs = S.novedades.filter(n => n.empleadoId === e.id && n.tipo === 'hsextra' && n.fecha >= ciclo.ini && n.fecha <= ciclo.fin).sort((a, b) => a.fecha.localeCompare(b.fecha));
     const hsExtra = hxs.reduce((t, n) => t + (+n.horas || 0), 0);
     if (hxs.length) notas.push(`Hs extra ${hsExtra} (${hxs.map(n => `${fdate(n.fecha).slice(0, 5)} ${+n.horas}h${n.motivo ? ' ' + n.motivo : ''}`).join(', ')})`);
     const nremun = r2(nre.reduce((t, n) => t + (+n.monto || 0), 0));
@@ -3144,8 +3148,8 @@ async function descargarPlanilla(mes) {
   [['Haberes', AMAR], ['JORNAL', VERDE], ['HORA', ROSA], ['FERIADO', GRIS], ['HS EXTRAS', GRIS], ['PVAC', GRIS], ['AUSENCIAS', GRIS], ['PRESENTISMO', GRIS]]
     .forEach(([t, f], i) => put(1, 19 + i, t, { bold: true, fill: f, fg: 'FF3E5656', borde: true }));
   ws.getCell('G1').note = 'Suma del sueldo neto a cobrar de todos los recibos cargados del período (Mensual, Vacaciones, etc.); si no hay recibos cargados queda para completar a mano. Efectivo = sueldo total − transferencia, redondeado hacia arriba al millar.';
-  ws.getCell('J1').note = 'Días de feriado trabajados en el mes, tomados de los feriados cargados en cada legajo.';
-  ws.getCell('K1').note = 'Horas extra del mes, tomadas de las cargadas en cada legajo (se pagan a hora × 1,5). Se puede corregir a mano.';
+  ws.getCell('J1').note = 'Días de feriado trabajados entre el 21 del mes anterior y el 20 del mes, tomados de los feriados cargados en cada legajo.';
+  ws.getCell('K1').note = 'Horas extra entre el 21 del mes anterior y el 20 del mes, tomadas de las cargadas en cada legajo (se pagan a hora × 1,5). Se puede corregir a mano.';
   ws.getCell('L1').note = 'Días de vacaciones del mes, tomados de las vacaciones cargadas en el programa.';
   ws.getCell('M1').note = 'Suma de los agregados no remunerativos del mes cargados en cada legajo (se suman al total).';
   ws.getCell('N1').note = 'Días de licencia sin goce de sueldo y de suspensión del mes, tomados del programa. Las demás licencias figuran en Observaciones y no se descuentan.';
@@ -3588,16 +3592,16 @@ async function pdfHsExtra(c) {
   regs.sort((a, b) => ord(lc(a.e)) - ord(lc(b.e)) || nm(a.e).localeCompare(nm(b.e), 'es') || a.n.fecha.localeCompare(b.n.fecha));
   const sum = a => ({ d: a.length, h: a.reduce((t, r) => t + r.h, 0), c: a.reduce((t, r) => t + r.costo, 0), p: new Set(a.map(r => r.e.id)).size });
   const T = sum(regs), sinSueldo = new Set(regs.filter(r => !(+r.e.sueldoActual > 0)).map(r => r.e.id)).size;
-  const locsU = [...new Set(regs.map(r => lc(r.e)))].sort((a, b) => ord(a) - ord(b)), meses = [...new Set(regs.map(r => r.n.fecha.slice(0, 7)))].sort();
+  const locsU = [...new Set(regs.map(r => lc(r.e)))].sort((a, b) => ord(a) - ord(b)), meses = [...new Set(regs.map(r => mesPagoDe(r.n.fecha)))].sort();
   const resLoc = locsU.map(l => { const s = sum(regs.filter(r => lc(r.e) === l)); return [l, s.p, s.d, fh(s.h), mp(s.c)]; });
   const resEmp = [...new Set(regs.map(r => r.e.id))].map(id => { const a = regs.filter(r => r.e.id === id), e = a[0].e, s = sum(a); return [e.legajo || '—', nm(e), lc(e), s.d, fh(s.h), +e.sueldoActual > 0 ? mp(vHx(e)) : 'Sin sueldo', mp(s.c)]; });
   const secs = [
     { t: 'Resumen por local', head: ['Local', 'Colaboradores', 'Días', 'Horas', 'Costo'], body: resLoc, foot: ['TOTAL', T.p, T.d, fh(T.h), mp(T.c)], loc: 0, ctr: [1, 2], num: [3, 4], cols: { 0: { cellWidth: 150 } } },
     { t: 'Resumen por empleado', n: `${resEmp.length} colaborador${resEmp.length === 1 ? '' : 'es'}`, head: ['Legajo', 'Empleado', 'Local', 'Días', 'Horas', 'Valor hora extra', 'Costo'], body: resEmp, foot: ['TOTAL', '', '', T.d, fh(T.h), '', mp(T.c)], loc: 2, ctr: [3], num: [4, 5, 6], cols: { 0: { cellWidth: 46 } } },
   ];
-  if (meses.length > 1) secs.splice(1, 0, { t: 'Resumen por mes', head: ['Mes', 'Colaboradores', 'Días', 'Horas', 'Costo'], body: meses.map(m => { const s = sum(regs.filter(r => r.n.fecha.slice(0, 7) === m)); return [fper(m), s.p, s.d, fh(s.h), mp(s.c)]; }), foot: ['TOTAL', T.p, T.d, fh(T.h), mp(T.c)], ctr: [1, 2], num: [3, 4], cols: { 0: { cellWidth: 150 } } });
-  meses.forEach(m => { const a = regs.filter(r => r.n.fecha.slice(0, 7) === m), s = sum(a);
-    secs.push({ t: `Detalle · ${fper(m)}`, n: `${s.d} día${s.d === 1 ? '' : 's'} · ${fh(s.h)} hs · ${mp(s.c)}`, head: ['Fecha', 'Empleado', 'Local', 'Horas', 'Motivo', 'Costo'], body: a.map(r => [fdate(r.n.fecha), nm(r.e), lc(r.e), fh(r.h), r.n.motivo || '—', mp(r.costo)]), foot: ['TOTAL', '', '', fh(s.h), '', mp(s.c)], loc: 2, ctr: [0], num: [3, 5], cols: { 0: { cellWidth: 62 }, 3: { cellWidth: 50 }, 5: { cellWidth: 90 } } }); });
+  if (meses.length > 1) secs.splice(1, 0, { t: 'Resumen por mes', head: ['Mes de pago (21 al 20)', 'Colaboradores', 'Días', 'Horas', 'Costo'], body: meses.map(m => { const s = sum(regs.filter(r => mesPagoDe(r.n.fecha) === m)); return [cicloTxt(m), s.p, s.d, fh(s.h), mp(s.c)]; }), foot: ['TOTAL', T.p, T.d, fh(T.h), mp(T.c)], ctr: [1, 2], num: [3, 4], cols: { 0: { cellWidth: 150 } } });
+  meses.forEach(m => { const a = regs.filter(r => mesPagoDe(r.n.fecha) === m), s = sum(a);
+    secs.push({ t: `Detalle · ${cicloTxt(m)}`, n: `${s.d} día${s.d === 1 ? '' : 's'} · ${fh(s.h)} hs · ${mp(s.c)}`, head: ['Fecha', 'Empleado', 'Local', 'Horas', 'Motivo', 'Costo'], body: a.map(r => [fdate(r.n.fecha), nm(r.e), lc(r.e), fh(r.h), r.n.motivo || '—', mp(r.costo)]), foot: ['TOTAL', '', '', fh(s.h), '', mp(s.c)], loc: 2, ctr: [0], num: [3, 5], cols: { 0: { cellWidth: 62 }, 3: { cellWidth: 50 }, 5: { cellWidth: 90 } } }); });
   const loTxt = c.todosLocs ? 'Todos los locales' : c.locs.length <= 3 ? c.locs.join(', ') : `${c.locs.length} locales`, perTxt = c.desde === c.hasta ? fdate(c.desde) : `${fdate(c.desde)} al ${fdate(c.hasta)}`;
   return pdfInforme({
     orient: 'l', titulo: 'Informe de horas extra', sub: `${loTxt}  ·  ${perTxt}${c.ids ? '  ·  Empleados seleccionados' : ''}  ·  Hora extra = sueldo ÷ 30 ÷ 8 × 1,5`, archivo: `horas-extra-${c.desde}${c.desde === c.hasta ? '' : '_a_' + c.hasta}.pdf`,
@@ -4081,7 +4085,7 @@ const ACT = {
     const e = empActual(), f = $('#fw-fecha').value;
     if (!f) { toast('Elegí la fecha del feriado trabajado.'); return; }
     if (S.novedades.some(n => n.empleadoId === e.id && n.tipo === 'feriado' && n.fecha === f)) { toast('Ese feriado ya está cargado.'); return; }
-    S.novedades.push({ id: uid(), empleadoId: e.id, tipo: 'feriado', fecha: f, mes: f.slice(0, 7) });
+    S.novedades.push({ id: uid(), empleadoId: e.id, tipo: 'feriado', fecha: f, mes: mesPagoDe(f) });
     log(e.id, `Feriado trabajado: ${fdate(f)}`); save(); keepForm(renderDetail);
   },
   addHsExtra: () => {
@@ -4094,7 +4098,7 @@ const ACT = {
     const nuevas = fechas.filter(f => !ya.has(f));
     if (!nuevas.length) { toast('Ya hay horas extra cargadas ese día. Quitá la carga anterior y volvé a cargarla.'); return; }
     nuevas.forEach(f => {
-      S.novedades.push({ id: uid(), empleadoId: e.id, tipo: 'hsextra', fecha: f, mes: f.slice(0, 7), horas: h, motivo });
+      S.novedades.push({ id: uid(), empleadoId: e.id, tipo: 'hsextra', fecha: f, mes: mesPagoDe(f), horas: h, motivo });
       log(e.id, `Horas extra ${fdate(f)}: ${h} hs${motivo ? ' \u2014 ' + motivo : ''}`);
     });
     const ult = nuevas[nuevas.length - 1], sig = new Date(ult + 'T00:00:00'); sig.setDate(sig.getDate() + 1);

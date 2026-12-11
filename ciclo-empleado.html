@@ -136,6 +136,7 @@ details.sec>.sec-body{padding:2px 0 14px}
 .hxd.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .hxd.has{background:#E4EAE8;color:var(--muted);cursor:not-allowed;text-decoration:line-through}
 .hx-add{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.tb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.tb-fld{border:1px solid var(--line);border-radius:8px;padding:10px}.tb-fn{font-weight:600;margin-bottom:6px}.tb-fl{display:flex;flex-direction:column;gap:6px}.tb-it{display:flex;align-items:center;gap:8px;text-align:left;background:none;border:1px solid var(--line);border-radius:6px;padding:4px 8px;cursor:pointer;font:inherit;color:inherit}.tb-it:hover{background:rgba(127,127,127,.12)}.tb-it img{width:34px;height:34px;object-fit:cover;border-radius:4px}.tb-ico{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:4px;background:rgba(127,127,127,.18);font-size:11px;font-weight:700}.tb-bad{color:#b3261e}
 .secs-tools{float:right;margin:7px 0 0 10px}   /* flota a la derecha: queda en la misma línea que el título de la primera sección */
 .cal-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:12px 0}.cal-bar .fld{margin:0}
 .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
@@ -1807,6 +1808,93 @@ function saldoVacHtml(e) {
   const v = saldoVac(e); if (!v) return '';
   return `<p style="margin:6px 0 10px"><b>Saldo ${v.anio}:</b> corresponden ${v.corresp} días · gozados ${v.goz} · <b class="${v.rest < 0 ? 'v-bad' : ''}">restantes ${v.rest}</b> <span class="muted">(estimado según la antigüedad al 31/12 y la tabla de Parámetros)</span></p>`;
 }
+/* ================= Documentos del tablero (tablero-locales) =================
+   Lee (solo lectura) la colección "colaboradores" de la misma base Firebase que usa tablero-locales, por la API REST de
+   Firestore. Se cruza por DNI (o, si el legajo no tiene DNI cargado, por nombre). El listado liviano se baja una vez
+   (sin los archivos) y el detalle de cada persona recién cuando se abre su legajo. No escribe nada en el tablero. */
+const TB = { proj: 'rrhhsystem', key: 'AIzaSyDL4ezIawX3xryjkKyty82DrAQEizmjli8', idx: null, idxTs: 0, idxP: null, docs: new Map(), cur: [] };
+const TB_URL = 'https://firestore.googleapis.com/v1/projects/' + TB.proj + '/databases/(default)/documents/colaboradores';
+const tbDni = v => String(v ?? '').replace(/\D/g, '').replace(/^0+/, '');
+const tbNom = v => stripAcc(String(v ?? '')).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function tbFrom(v) {
+  if (!v || typeof v !== 'object') return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return +v.integerValue;
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(tbFrom);
+  if ('mapValue' in v) { const o = {}; Object.entries(v.mapValue.fields || {}).forEach(([k, x]) => { o[k] = tbFrom(x); }); return o; }
+  return null;
+}
+const tbDoc = d => { const o = { id: d.name.split('/').pop() }; Object.entries(d.fields || {}).forEach(([k, x]) => { o[k] = tbFrom(x); }); return o; };
+async function tbIndice(forzar) {
+  if (!forzar && TB.idx && Date.now() - TB.idxTs < 300000) return TB.idx;
+  if (TB.idxP) return TB.idxP;
+  TB.idxP = (async () => {
+    const out = []; let tok = '';
+    do {
+      const q = ['nombre', 'dni_nro', 'local', 'puesto', 'desvinculado'].map(f => 'mask.fieldPaths=' + f).join('&') + '&pageSize=300&key=' + TB.key + (tok ? '&pageToken=' + encodeURIComponent(tok) : '');
+      const r = await fetch(TB_URL + '?' + q);
+      if (!r.ok) throw new Error(r.status === 403 ? 'el tablero no permite leer desde acá (permisos de Firestore)' : 'error ' + r.status);
+      const j = await r.json(); (j.documents || []).forEach(d => out.push(tbDoc(d))); tok = j.nextPageToken || '';
+    } while (tok);
+    TB.idx = out; TB.idxTs = Date.now(); return out;
+  })();
+  try { return await TB.idxP; } finally { TB.idxP = null; }
+}
+function tbBuscar(e, idx) {
+  const d = tbDni(e.dni);
+  if (d) { const a = idx.filter(c => tbDni(c.dni_nro) === d); if (a.length) return { c: a.find(c => !c.desvinculado) || a[0], por: 'DNI', dup: a.length > 1 }; }
+  const t = tbNom(`${e.apellido || ''} ${e.nombre || ''}`).split(' ').filter(Boolean);
+  if (t.length >= 2) { const a = idx.filter(c => { const n = tbNom(c.nombre); return t.every(x => n.includes(x)); }); if (a.length === 1) return { c: a[0], por: 'nombre', dup: false }; }
+  return null;
+}
+const TB_LEGACY = [['DNI Frente', 'dni_frente'], ['DNI Dorso', 'dni_dorso'], ['CUIL', 'cuil'], ['Datos personales', 'datos_personales'], ['DJ Vivienda', 'dj_vivienda'], ['Salud', 'salud'], ['Política Interna', 'politica_interna'], ['Vacaciones', 'vacaciones'], ['Apercibimiento', 'apercibimiento'], ['Suspensión', 'suspension'], ['Distinción', 'nota_buena'], ['Sanciones', 'sanciones']];
+function tbCarpetas(c) {                                                // igual que en el tablero: carpetas[] o, si no hay, los campos viejos
+  if (Array.isArray(c.carpetas) && c.carpetas.length) return c.carpetas.map(f => ({ nombre: f.nombre || 'Carpeta', emoji: f.emoji || '📁', urls: Array.isArray(f.urls) ? f.urls.filter(Boolean) : [], meta: Array.isArray(f.meta) ? f.meta : [] }));
+  return TB_LEGACY.map(([nombre, k]) => { const raw = c[k], urls = (raw ? (Array.isArray(raw) ? raw : [raw]) : []).filter(Boolean), m = c[k + '_meta'];
+    return { nombre, emoji: '📁', urls, meta: Array.isArray(m) ? m : (m && typeof m === 'object') ? [m] : [] }; });
+}
+async function tbCompleto(id, forzar) {
+  const h = TB.docs.get(id); if (!forzar && h && Date.now() - h.ts < 300000) return h.c;
+  const r = await fetch(TB_URL + '/' + encodeURIComponent(id) + '?key=' + TB.key);
+  if (!r.ok) throw new Error('error ' + r.status);
+  const c = tbDoc(await r.json()); TB.docs.set(id, { c, ts: Date.now() }); return c;
+}
+const tbOk = u => typeof u === 'string' && (/^https:\/\//i.test(u) || /^data:(application\/pdf|image\/(png|jpe?g|webp|gif))[;,]/i.test(u));
+const tbEsImg = u => !/^data:/i.test(u) && !/\.pdf(\?|#|$)/i.test(u) && /(\.(png|jpe?g|webp|gif)(\?|#|$)|\/image\/upload\/|imgbb|ibb\.co)/i.test(u);
+function tbHtml(c, por, dup) {
+  TB.cur = [];
+  const fl = tbCarpetas(c), con = fl.filter(f => f.urls.length), sin = fl.filter(f => !f.urls.length);
+  const tot = con.reduce((t, f) => t + f.urls.length, 0);
+  const bloque = f => `<div class="tb-fld"><div class="tb-fn">${esc(f.emoji)} ${esc(f.nombre)} <span class="muted">· ${f.urls.length} ${f.urls.length === 1 ? 'archivo' : 'archivos'}</span></div><div class="tb-fl">${f.urls.map((u, i) => {
+    const m = f.meta[i] || {}, fch = m.cargado_en ? new Date(m.cargado_en).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '';
+    const est = m.estado === 'rechazado' ? ' · <b class="tb-bad">rechazado</b>' : m.estado === 'revision' ? ' · en revisión' : '';
+    if (!tbOk(u)) return `<span class="muted">Archivo ${i + 1} (formato no reconocido)</span>`;
+    const n = TB.cur.push(u) - 1, th = tbEsImg(u) ? `<img src="${esc(u)}" alt="" loading="lazy">` : `<span class="tb-ico">${/pdf/i.test(u) ? 'PDF' : 'IMG'}</span>`;
+    return `<button type="button" class="tb-it" data-act="tbVer" data-n="${n}" title="Abrir en otra pestaña">${th}<span>Ver ${i + 1}${fch ? ' · ' + fch : ''}${est}</span></button>`; }).join('')}</div></div>`;
+  return `<p class="muted" style="margin:0 0 10px">${esc(c.nombre || '')} · ${esc(c.local || 'sin local')}${c.puesto ? ' · ' + esc(c.puesto) : ''}${c.desvinculado ? ' · <b>desvinculado en el tablero</b>' : ''} · ${tot} archivo${tot === 1 ? '' : 's'} en ${con.length} carpeta${con.length === 1 ? '' : 's'}${por === 'nombre' ? ' · <b>coincidencia por nombre (el legajo no tiene DNI cargado): verificá que sea la misma persona</b>' : ''}${dup ? ' · <b>hay más de una ficha con este DNI en el tablero</b>' : ''}</p>`
+    + (con.length ? `<div class="tb-grid">${con.map(bloque).join('')}</div>` : '<p class="muted" style="margin:0">Todavía no hay documentos cargados en el tablero para esta persona.</p>')
+    + (sin.length ? `<details class="muted" style="margin-top:10px"><summary style="cursor:pointer">Carpetas sin cargar (${sin.length})</summary><p style="margin:6px 0 0">${sin.map(f => esc(f.nombre)).join(' · ')}</p></details>` : '');
+}
+async function tbPintar(e, forzar) {
+  const box = $('#tb-docs'); if (!box || !e) return;
+  const id = e.id, vivo = () => { const b = $('#tb-docs'); return b && UI.detail === id ? b : null; };
+  box.innerHTML = '<span class="muted">Buscando en el tablero…</span>';
+  try {
+    const idx = await tbIndice(forzar); if (!vivo()) return;
+    const hit = tbBuscar(e, idx);
+    if (!hit) { vivo().innerHTML = `<p class="muted" style="margin:0">Esta persona no figura en el tablero${tbDni(e.dni) ? ` (se buscó el DNI ${esc(e.dni)})` : ' (el legajo no tiene DNI cargado, y por nombre no hubo una coincidencia única)'}. Dala de alta en tablero-locales con el mismo DNI y los documentos van a aparecer acá.</p>`; return; }
+    const c = await tbCompleto(hit.c.id, forzar); if (!vivo()) return;
+    vivo().innerHTML = tbHtml(c, hit.por, hit.dup);
+  } catch (err) { const b = vivo(); if (b) b.innerHTML = `<p class="muted" style="margin:0">No se pudieron traer los documentos del tablero: ${esc(err.message || 'sin conexión')}.</p>`; }
+}
+async function tbAbrir(u) {
+  if (!/^data:/i.test(u)) { window.open(u, '_blank', 'noopener'); return; }
+  try { const r = await fetch(u), b = await r.blob(); window.open(URL.createObjectURL(b), '_blank'); } catch (e) { toast('No se pudo abrir el archivo.'); }
+}
+
 function renderDetail() {
   UI.dirty = false;
   const isNew = UI.detail === 'new';
@@ -1888,6 +1976,7 @@ function renderDetail() {
    </form>
    ${isNew ? '<div class="card muted">Cargá los datos y creá el legajo. Después vas a poder registrar remuneraciones, vacaciones, licencias y el egreso.</div>' : `
    <div class="stack">
+    <div class="card"><h3>Documentos del tablero <button class="btn sm" type="button" data-act="tbRecargar" style="float:right">Actualizar</button></h3><div id="tb-docs" class="muted">Buscando en el tablero…</div></div>
     <div class="card"><h3>Remuneración normal y habitual por mes</h3>
       <p class="muted" style="margin-top:0">Se usa para la mejor remuneración (art. 245) y el SAC.</p>
       ${lineChart(rem.slice().sort((a, b) => a.periodo.localeCompare(b.periodo)).map(r => ({ x: fper(r.periodo), y: r.habitual })), { fmtY: n => money(n) })}
@@ -1947,6 +2036,7 @@ function renderDetail() {
   UI.formBase = formVals($('#emp-form'));                            // cómo estaba el formulario al abrirse: sirve para saber qué cambiaste vos
   if (!UI.noDraft) draftRestore();
   hxSync();
+  if (!isNew) tbPintar(e);
 }
 function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
 /* ---- Formulario del legajo: borrador automático + solo se guarda lo que cambiaste ---- */
@@ -4088,6 +4178,8 @@ const ACT = {
     S.novedades.push({ id: uid(), empleadoId: e.id, tipo: 'feriado', fecha: f, mes: mesPagoDe(f) });
     log(e.id, `Feriado trabajado: ${fdate(f)}`); save(); keepForm(renderDetail);
   },
+  tbVer: b => { const u = TB.cur[+b.dataset.n]; if (u) tbAbrir(u); },
+  tbRecargar: () => { const e = empActual(); if (e) tbPintar(e, true); },
   addHsExtra: () => {
     const e = empActual(), h = +$('#hx-horas').value, motivo = $('#hx-motivo').value.trim();
     const multi = !$('#hx-cal').hidden && hxSel.size > 0;

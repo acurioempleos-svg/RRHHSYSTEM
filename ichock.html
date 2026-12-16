@@ -1565,19 +1565,43 @@ td.avn .av{margin-right:8px}
       '<div><label for="a-loc">Local</label><select id="a-loc">'+ls.map(function(l){return '<option value="'+l[0]+'"'+(av.loc===l[0]?' selected':'')+'>'+l[1]+'</option>';}).join('')+'</select></div>'+
       '<div><label for="a-nom">Colaborador</label><select id="a-nom">'+(nm.length?nm.map(function(n){return '<option'+(n===av.nom?' selected':'')+'>'+esc(n)+'</option>';}).join(''):'<option value="">Sin colaboradores en Horarios</option>')+'</select></div>'+
       '<div><label for="a-tipo">Tipo</label><select id="a-tipo"><option value="vacaciones"'+(lic?'':' selected')+'>Vacaciones</option><option value="licencia"'+(lic?' selected':'')+'>Licencia</option></select></div>'+
-      '<div><label for="a-desde">Desde</label><input id="a-desde" type="date" value="'+av.desde+'"></div>'+
+      '<div id="a-motw"'+(lic?'':' hidden')+'><label for="a-mot">¿De qué es la licencia?</label><input id="a-mot" maxlength="40" placeholder="Ej. Enfermedad, Maternidad, Examen, Duelo" value="'+esc(av.motivo)+'" autocomplete="off"></div>'+
+      '<div style="grid-column-start:1"><label for="a-desde">Desde</label><input id="a-desde" type="date" value="'+av.desde+'"></div>'+
       '<div><label for="a-hasta">Hasta (inclusive)</label><input id="a-hasta" type="date" value="'+av.hasta+'"></div>'+
-      '<div class="full" id="a-motw"'+(lic?'':' hidden')+'><label for="a-mot">¿De qué es la licencia?</label><input id="a-mot" maxlength="40" placeholder="Ej. Enfermedad, Maternidad, Examen, Duelo" value="'+esc(av.motivo)+'" autocomplete="off"></div>'+
       '<div class="full acts"><button type="button" class="dl-btn" data-aa="cargar">CARGAR</button></div></div>'+
       (msgA?'<div class="msg '+(msgA.e?'e':'o')+'" role="status">'+esc(msgA.t)+'</div>':'');
     var perm=ausVivas().filter(function(x){return ls.some(function(l){return l[0]===x.local;});}).sort(function(a,b){return a.desde<b.desde?1:a.desde>b.desde?-1:0;}).slice(0,60);
     h+=perm.length?'<div class="tw" style="margin-top:12px"><table><thead><tr><th>Colaborador</th><th>Local</th><th>Tipo</th><th>Desde</th><th>Hasta</th><th></th></tr></thead><tbody>'+perm.map(function(x){
       return '<tr><td><b>'+esc(x.nombre)+'</b></td><td>'+LN(x.local)+'</td><td>'+(x.tipo==='licencia'?'Licencia'+(x.motivo?': '+esc(x.motivo):''):'Vacaciones')+'</td><td>'+fF(x.desde)+'</td><td>'+fF(x.hasta)+'</td>'+
         '<td><button type="button" class="dl-btn alt mini" data-aa="quitar" data-id="'+x.id+'">'+(armA===x.id?'¿SEGURO?':'QUITAR')+'</button></td></tr>';}).join('')+'</tbody></table></div>':'<small style="display:block;margin-top:10px">Todavía no cargaste vacaciones ni licencias.</small>';
-    return h+'</div>';
+    return h+'</div>'+histHtml();
+  }
+  var hi={desde:new Date().getFullYear()+'-01-01',hasta:hoy(),html:'',busy:false};
+  var HC=[['A','Faltas'],['T','Tardanzas'],['V','Vacaciones'],['L','Licencias'],['E','Estudio'],['CU','Cumpleaños']];
+  function histHtml(){
+    if(!window.__hist) return '';
+    return '<div class="card" style="display:block;margin-top:16px"><h3>Historial por colaborador</h3><small>Cantidad de días de cada tipo, del local elegido arriba. Tocá un nombre para ver las fechas.</small>'+
+      '<div class="frm"><div><label for="a-hd">Desde</label><input id="a-hd" type="date" value="'+hi.desde+'"></div>'+
+      '<div><label for="a-hh">Hasta</label><input id="a-hh" type="date" value="'+hi.hasta+'"></div>'+
+      '<div class="full acts"><button type="button" class="dl-btn" data-aa="hist">'+(hi.busy?'CARGANDO…':'VER HISTORIAL')+'</button></div></div>'+
+      (hi.loc===av.loc?hi.html:'')+'</div>';
+  }
+  function histVer(){
+    if(hi.busy) return;
+    if(!hi.desde||!hi.hasta||hi.hasta<hi.desde){hi.loc=av.loc;hi.html='<div class="msg e">Revisá las fechas: "Hasta" no puede ser anterior a "Desde".</div>';return render();}
+    var loc=av.loc; hi.busy=true; render();
+    window.__hist(loc,hi.desde,hi.hasta).then(function(r){
+      var h=r.filas.length?'<div class="tw" style="margin-top:12px"><table><thead><tr><th>Colaborador</th>'+HC.map(function(c){return '<th>'+c[1]+'</th>';}).join('')+'</tr></thead><tbody>'+r.filas.map(function(x){
+        var det=HC.filter(function(c){return x.f[c[0]];}).map(function(c){return '<div><b>'+c[1]+':</b> '+x.f[c[0]].map(esc).join(', ')+'</div>';}).join('');
+        return '<tr><td>'+(det?'<details><summary><b>'+esc(x.n)+'</b></summary>'+det+'</details>':'<b>'+esc(x.n)+'</b>')+'</td>'+HC.map(function(c){return '<td>'+(x.f[c[0]]||[]).length+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>':'<small style="display:block;margin-top:10px">No hay colaboradores en este local.</small>';
+      h+='<small style="display:block;margin-top:8px">'+(r.min?'Faltas y tardanzas se cuentan desde el '+fF(r.min)+', primera fichada guardada.':'Todavía no hay fichadas guardadas, así que no se cuentan faltas ni tardanzas.')+'</small>';
+      hi.loc=loc; hi.html=h;
+    }).catch(function(e){hi.loc=loc; hi.html='<div class="msg e">No se pudo armar el historial. '+esc(e&&e.message||'Revisá tu conexión.')+'</div>';})
+    .then(function(){hi.busy=false; render();});
   }
   function ausClick(b){
     var a=b.getAttribute('data-aa');
+    if(a==='hist') return histVer();
     if(a==='cargar'){
       var mot=String(av.motivo||'').replace(/\s+/g,' ').trim();
       if(!av.loc||!av.nom) return setA('Elegí el local y el colaborador.',true);
@@ -1599,6 +1623,8 @@ td.avn .av{margin-right:8px}
     var v=t.value;
     if(t.id==='a-loc'){ if(tipo==='change'){av.loc=v;av.nom='';render();} }
     else if(t.id==='a-nom') av.nom=v;
+    else if(t.id==='a-hd') hi.desde=v;
+    else if(t.id==='a-hh') hi.hasta=v;
     else if(t.id==='a-tipo'){ av.tipo=v; var w=$('a-motw'); if(w) w.hidden=v!=='licencia'; }
     else if(t.id==='a-mot') av.motivo=v;
     else if(t.id==='a-desde'||t.id==='a-hasta'){
@@ -3356,6 +3382,28 @@ td.avn .av{margin-right:8px}
     if(D.min===null||f<D.min||f===hoy)return '';
     return v?'A':'';
   }
+
+  /* historial por colaborador: usa los mismos códigos que la planilla de novedades */
+  window.__hist=async function(lk,desde,hasta){
+    var loc=LK.indexOf(lk);
+    try{await __ciclo.pull();}catch(e){}
+    var d=await __bin.leer(true), D=datos(d,loc), F=parseFer(''), hoy=iso(new Date());
+    var aus=window.__aus?window.__aus.list():[];
+    var filas=__ciclo.raw().filter(function(e){return e.local===loc;}).map(function(e){
+      var f={}, c=pd(desde), fin=pd(hasta);
+      var mias=aus.filter(function(a){return a.local===lk&&plain(a.nombre)===plain(e.nombre);});
+      for(;c<=fin;c.setDate(c.getDate()+1)){
+        var dia=iso(c); if(dia>hoy)break;
+        var k=codigo(e,dia,D,d,F,hoy), m='';
+        var a=mias.filter(function(x){return dia>=x.desde&&dia<=x.hasta;})[0];
+        if(a&&(k===''||k==='A'))k=a.tipo==='licencia'?'L':'V';
+        if(k==='L'){m=a&&a.motivo?a.motivo:String(turno(d,e.local,e.nombre,dia)||'').split(':').slice(1).join(':').trim();}
+        if(k==='A'||k==='T'||k==='V'||k==='L'||k==='E'||k==='CU')(f[k]=f[k]||[]).push(dmy(dia)+(m?' ('+m+')':''));
+      }
+      return {n:e.nombre,f:f};
+    }).sort(function(a,b){return String(a.n).localeCompare(String(b.n),'es');});
+    return {filas:filas,min:D.min};
+  };
 
   async function generar(loc,desde,hasta,ferTxt){
     if(!/^\d{4}-\d\d-\d\d$/.test(desde)||!/^\d{4}-\d\d-\d\d$/.test(hasta))throw new Error('Elegí las fechas desde y hasta.');

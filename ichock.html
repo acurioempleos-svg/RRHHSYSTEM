@@ -997,7 +997,7 @@ td.avn .av{margin-right:8px}
     if(u&&ahora-u.ts<120000) return {l:u.l,h:u.h,ya:true,t:u.t==='s'?'sa':'ll'};
     var tr=[]; try{ tr=window.__tramosAbs?window.__tramosAbs(w.n,ahora):[]; }catch(e0){ tr=[]; }
     var dec=decidirTipo(u,ahora,tr), tp=dec.t, h=horaH(), lim=ahora-14*864e5, nota=[];
-    await mutar(function(x){x.arc=x.arc||{};x.ll.forEach(function(y){if(y.ts<=lim&&y.t!=='s'){var q=x.arc[y.f]=x.arc[y.f]||{},o=q[y.id];if(!o||y.h<String(o).split('|')[0])q[y.id]=y.h+'|'+y.l+(y.aut?'|a':'');}});var lc=hoyF().slice(0,4)+'-01-01';Object.keys(x.arc).forEach(function(k){if(k<String(+hoyF().slice(0,4)-1)+'-01-01')delete x.arc[k];});x.ll=x.ll.filter(function(y){return y.ts>lim;});var e={id:w.rid,n:w.n,l:best.l,f:hoyF(),h:h,m:Math.round(best.m),ts:ahora};if(tp==='sa')e.t='s';dec.inf.forEach(function(z){ if(x.ll.some(function(y){return y.id===w.rid&&y.ts===z.ts;})) return; var ie={id:w.rid,n:w.n,l:(z.t==='s'&&u&&u.l)?u.l:best.l,f:ff(z.ts),h:hh(z.ts),m:0,ts:z.ts,man:'automático',aut:1}; if(z.t==='s') ie.t='s'; x.ll.push(ie); }); x.ll.push(e);},
+    await mutar(function(x){x.arc=x.arc||{};x.ll.forEach(function(y){if(y.ts<=lim&&y.t!=='s'){var q=x.arc[y.f]=x.arc[y.f]||{},o=q[y.id];if(!o||y.h<String(o).split('|')[0])q[y.id]=y.h+'|'+y.l+(y.aut?'|a':'');}});var lc=hoyF().slice(0,4)+'-01-01';Object.keys(x.arc).forEach(function(k){if(k<String(+hoyF().slice(0,4)-1)+'-01-01')delete x.arc[k];});x.hist=x.hist||{};x.ll.forEach(function(y){if(y.ts<=lim){var q=x.hist[y.f]=x.hist[y.f]||[];if(!q.some(function(z){return z.id===y.id&&z.ts===y.ts;}))q.push(y);}});x.ll=x.ll.filter(function(y){return y.ts>lim;});var e={id:w.rid,n:w.n,l:best.l,f:hoyF(),h:h,m:Math.round(best.m),ts:ahora};if(tp==='sa')e.t='s';dec.inf.forEach(function(z){ if(x.ll.some(function(y){return y.id===w.rid&&y.ts===z.ts;})) return; var ie={id:w.rid,n:w.n,l:(z.t==='s'&&u&&u.l)?u.l:best.l,f:ff(z.ts),h:hh(z.ts),m:0,ts:z.ts,man:'automático',aut:1}; if(z.t==='s') ie.t='s'; x.ll.push(ie); }); x.ll.push(e);},
       function(x){return x.ll.some(function(y){return y.id===w.rid&&y.ts===ahora;});});
     dec.inf.forEach(function(z){ nota.push(z.t==='s'?'No habías marcado la salida anterior: se dejó a las '+hh(z.ts)+' según tu horario.':'No habías marcado la entrada: se te tomó presente desde las '+hh(z.ts)+' según tu horario.'); });
     return {l:best.l,h:h,t:tp,nota:nota.join(' ')};
@@ -3529,4 +3529,73 @@ td.avn .av{margin-right:8px}
 #inf-root .frm>div{min-width:0}
 #inf-root .frm>div>select,#inf-root .frm>div>input{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box}
 </style>
+
+<script>
+/* Informes: historial completo de fichadas por colaborador. */
+(function(){
+  'use strict';
+  var A=window.__auth; if(!A||!A.user||A.user.rol==='trab') return;
+  var LK=['palermo','belgrano','bulnes','caseros','lamar','tanta'], NM=['Palermo','Belgrano','Bulnes','Caseros','La Mar','Tanta'];
+  var host=document.getElementById('v-inf'); if(!host) return;
+  var el=document.createElement('section'); el.className='adm'; host.appendChild(el);
+  var T=[], sel='', desde='', hasta='', estado='Cargando fichadas…';
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function p2(n){return (n<10?'0':'')+n;}
+  function hora(x){if(!x)return ''; if(!x.ts)return x.h; var d=new Date(x.ts);return p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds());}
+  function dmy(f){return f.split('-').reverse().join('/');}
+  function ve(l){var i=LK.indexOf(l);return i<0?A.user.rol==='admin':(!window.__inBr||window.__inBr(i))&&(A.user.rol==='admin'||A.locIdx(i));}
+  function armar(d){
+    var alias={}, nom={}, ev={}, vistos={}, out=[];
+    Object.keys(d.faces||{}).forEach(function(k){var f=d.faces[k];if(f&&f.x&&window.__ciclo){var c=__ciclo.find(k);if(c)alias[f.rid]=c.id;}});
+    ((window.__ciclo&&__ciclo.emps&&__ciclo.emps())||[]).forEach(function(e){nom[e.id]=e.nombre;});
+    var todas=(d.ll||[]).slice(); Object.keys(d.hist||{}).forEach(function(f){todas=todas.concat(d.hist[f]);});
+    todas.forEach(function(x){var id=alias[x.id]||x.id,k=id+'|'+x.ts;if(vistos[k])return;vistos[k]=1;if(!nom[id])nom[id]=x.n||id;(ev[id]=ev[id]||[]).push(x);});
+    Object.keys(ev).forEach(function(id){var ab=null;
+      ev[id].sort(function(a,b){return a.ts-b.ts;}).forEach(function(x){
+        if(x.t!=='s'){ab={id:id,f:x.f,l:x.l,en:x,sa:null};out.push(ab);}
+        else if(ab&&x.ts-ab.en.ts<=20*36e5){ab.sa=x;ab=null;}
+        else {out.push({id:id,f:x.f,l:x.l,en:null,sa:x});ab=null;}
+      });});
+    /* días anteriores que solo conservan la primera entrada */
+    var hay={}; out.forEach(function(r){hay[r.f+'|'+r.id]=1;});
+    Object.keys(d.arc||{}).forEach(function(f){Object.keys(d.arc[f]).forEach(function(k){var id=alias[k]||k;if(hay[f+'|'+id])return;
+      var p=String(d.arc[f][k]).split('|');out.push({id:id,f:f,l:p[1],en:{h:p[0],aut:p[2]==='a'},sa:null,viejo:1});});});
+    out=out.filter(function(r){return ve(r.l);});
+    out.forEach(function(r){r.n=nom[r.id]||r.id;});
+    return out.sort(function(a,b){return a.n.localeCompare(b.n,'es')||(a.f<b.f?-1:a.f>b.f?1:((a.en||a.sa).ts||0)-((b.en||b.sa).ts||0));});
+  }
+  function filas(){return T.filter(function(r){return (!sel||r.id===sel)&&(!desde||r.f>=desde)&&(!hasta||r.f<=hasta);});}
+  function marca(x){return !x?'':x.aut?' (automática)':x.man?' (manual)':'';}
+  function txt(r){
+    var min=r.en&&r.sa?Math.floor((r.sa.ts-r.en.ts)/6e4):null;
+    return [r.n,dmy(r.f),r.en?hora(r.en)+marca(r.en):'Sin entrada',r.sa?hora(r.sa)+marca(r.sa):r.viejo?'No se conservó':'Sin salida',
+      min===null?'':Math.floor(min/60)+':'+p2(min%60),NM[LK.indexOf(r.l)]||r.l||''];
+  }
+  var CAB=['Colaborador','Fecha','Entrada','Salida','Horas','Local'];
+  function tabla(){
+    var L=filas(); el.querySelector('#hf-c').textContent=estado||(L.length+' turnos');
+    el.querySelector('tbody').innerHTML=L.map(function(r){return '<tr>'+txt(r).map(function(c){return '<td>'+esc(c)+'</td>';}).join('')+'</tr>';}).join('');
+  }
+  function pintar(){
+    var p={}; T.forEach(function(r){p[r.id]=r.n;});
+    el.innerHTML='<h3>Historial de fichadas por colaborador</h3><div class="frm"><div><label for="hf-p">Colaborador</label><select id="hf-p"><option value="">Todos</option>'+
+      Object.keys(p).map(function(k){return '<option value="'+esc(k)+'"'+(k===sel?' selected':'')+'>'+esc(p[k])+'</option>';}).join('')+
+      '</select></div><div><label for="hf-d">Desde</label><input id="hf-d" type="date" value="'+desde+'"></div><div><label for="hf-h">Hasta</label><input id="hf-h" type="date" value="'+hasta+'"></div></div>'+
+      '<p><button type="button" class="dl-btn mini" data-hf="csv">DESCARGAR EXCEL (CSV)</button> <button type="button" class="dl-btn alt mini" data-hf="ref">ACTUALIZAR</button></p><small id="hf-c" role="status"></small>'+
+      '<div class="w" style="max-height:60vh;overflow:auto"><table><thead><tr>'+CAB.map(function(c){return '<th>'+c+'</th>';}).join('')+'</tr></thead><tbody></tbody></table></div>';
+    tabla();
+  }
+  function cargar(){
+    estado='Cargando fichadas…'; pintar();
+    if(!window.__bin){estado='No hay conexión con la base de fichadas.';tabla();return;}
+    window.__bin.leer(true).then(function(d){T=armar(d);estado='';pintar();}).catch(function(){estado='No se pudieron cargar las fichadas. Tocá Actualizar.';tabla();});
+  }
+  el.addEventListener('change',function(e){var i=e.target.id;if(i==='hf-p')sel=e.target.value;else if(i==='hf-d')desde=e.target.value;else if(i==='hf-h')hasta=e.target.value;else return;tabla();});
+  el.addEventListener('click',function(e){var b=e.target.closest('[data-hf]');if(!b)return;
+    if(b.getAttribute('data-hf')==='ref'){cargar();return;}
+    var csv='\ufeff'+[CAB].concat(filas().map(txt)).map(function(f){return f.map(function(c){return '"'+String(c).replace(/"/g,'""')+'"';}).join(';');}).join('\r\n');
+    var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='historial-fichadas.csv';a.click();});
+  document.querySelector('.tabs').addEventListener('click',function(e){var b=e.target.closest('.tab');if(b&&b.getAttribute('data-tab')==='inf')cargar();});
+})();
+</script>
 </body></html>

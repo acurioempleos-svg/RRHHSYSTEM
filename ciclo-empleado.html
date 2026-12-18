@@ -88,15 +88,16 @@ td.num,th.num{text-align:right}
 .cols.liq{grid-template-columns:minmax(0,340px) minmax(0,1fr)}
 .dtabs{display:flex;gap:6px;margin:0 0 14px}.dtabs button{background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:7px 16px;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}.dtabs button[aria-current=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 .dpane[hidden]{display:none!important}
-.crec{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,.85fr);gap:16px;align-items:stretch}
-.crec-g{display:flex;flex-direction:column}.crec-gb{position:relative;flex:1;min-height:480px;width:22px;margin-left:8px;border:1px solid var(--line);border-radius:12px;background:#E8EFEC}
-.crec-gb i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#8BC34A,#5FA318);border-radius:11px}
-.crec-mk{position:absolute;left:-6px;width:140px;border-top:2px dashed var(--ink)}.crec-mk span{position:absolute;left:36px;top:-10px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--bg);padding:0 4px;border-radius:4px}
+.crec-f{display:grid;grid-template-columns:20px minmax(0,1fr) 20px;grid-template-rows:20px auto 20px;gap:12px}
+.crec-t,.crec-l,.crec-r,.crec-b{position:relative;border:1px solid var(--line);border-radius:12px}.crec-t,.crec-l{background:#E8EFEC}.crec-r,.crec-b{background:#F5E3E0}
+.crec-t{grid-column:1/4;grid-row:1}.crec-l{grid-column:1;grid-row:2}.crec-c{grid-column:2;grid-row:2;display:flex;flex-direction:column;gap:16px;min-width:0}.crec-r{grid-column:3;grid-row:2}.crec-b{grid-column:1/4;grid-row:3}
+.crec-t i,.crec-b i{position:absolute;left:0;top:0;bottom:0;border-radius:11px}.crec-l i,.crec-r i{position:absolute;left:0;right:0;bottom:0;border-radius:11px}
+.crec-t i,.crec-l i{background:linear-gradient(90deg,#8BC34A,#5FA318)}.crec-l i{background:linear-gradient(0deg,#8BC34A,#5FA318)}.crec-b i{background:linear-gradient(90deg,#E8574B,#C9281C)}.crec-r i{background:linear-gradient(0deg,#E8574B,#C9281C)}
+.crec-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 18px}
+.crec-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:16px;align-items:stretch}
 .crec-main{display:flex;flex-direction:column;gap:16px}.crec-id{display:flex;gap:16px;align-items:center}
 .crec-h{display:flex;flex-direction:column}.crec-sc{flex:1;max-height:640px;overflow-y:auto}
-.crec-red{margin-top:16px}.crec-rb{position:relative;height:22px;border:1px solid var(--line);border-radius:12px;background:#F5E3E0;margin:8px 0 34px}
-.crec-rb i{position:absolute;left:0;top:0;bottom:0;background:#D8352A;border-radius:11px}.crec-rb b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}.crec-rb em{position:absolute;top:28px;font-style:normal;font-size:12px;white-space:nowrap;transform:translateX(-50%)}
-@media(max-width:860px){.crec{grid-template-columns:1fr}.crec-gb{min-height:200px;flex:none}}
+@media(max-width:860px){.crec-cols{grid-template-columns:1fr}}
 
 @media(max-width:860px){.cols,.cols.liq{grid-template-columns:1fr}}
 @media(max-width:640px){
@@ -1909,7 +1910,8 @@ async function tbAbrir(u) {
 
 /* ===== Ciclo de crecimiento (plan de capacitación): solo puestos por debajo de supervisor ===== */
 const CREC_PUESTOS = ['Bacha', 'Pasteleria', 'Limpieza', 'Almacen', 'Vigilancia', 'Caja', 'Recepcion', 'Camarero', 'Camarero Jr', 'Corredor', 'Barra', 'Cocina', 'Produccion', 'Volante', 'Valet Parking', 'Mantenimiento'];
-const CREC_PESOS = { 'Apercibimiento': 20, 'Suspensión': 40, 'Otra': 10 };   // puntos de la barra roja: 50 = pierde el aumento, 100 = hay que decidir
+const CREC_PESOS = { 'Apercibimiento': 20, 'Suspensión': 40, 'Otra': 10 };   // puntos al momento de la sanción; la barra roja: 50 = pierde el aumento, 100 = hay que decidir
+const CREC_VIDA = 90;                                                    // días en que una sanción pierde la mitad de su peso
 const CREC_NIVELES = [1, 2, 3].map(n => ({ n, mes: n * 3 }));
 const CREC_EVAL = [['Ejecución técnica y rotación de partidas', 30], ['Tiempos de salida y calidad (sin errores)', 20], ['Control de mermas e inventarios', 20], ['Higiene, BPM y procedimientos', 15], ['Puntualidad, asistencia y trabajo en equipo', 15]];
 const CREC_COCINA = { sueldos: [850000, 915000, 980000, 1050000], etapas: [
@@ -1923,43 +1925,57 @@ const crecAplica = p => CREC_PUESTOS.includes((p || '').trim());
 function crecHtml(e, his, com) {
   const ing = e.fechaIngreso;
   if (!ing) return '<div class="card muted">Cargá la fecha de ingreso en el legajo para ver el ciclo de crecimiento.</div>';
-  const cook = e.puesto === 'Cocina', plan = cook ? CREC_COCINA : null, M = 30.4375;
-  const d = Math.max(0, Math.floor((new Date() - pd(ing)) / DAY)), pct = Math.min(100, d / (9 * M) * 100);
-  const ev = (e.ciclo && e.ciclo.evals) || {};
-  const pts = S.sanciones.filter(s => s.empleadoId === e.id && s.fecha >= ing).reduce((t, s) => t + (CREC_PESOS[s.tipo] || 0), 0), rp = Math.min(100, pts);
-  const alerta = pts >= 100 ? ['danger', 'La barra llegó al final: hay que tomar una decisión (desvinculación u otra medida).'] : pts >= 50 ? ['warn', 'La barra pasó la mitad: ya no puede recibir el aumento de este ciclo.'] : ['ok', 'Sin riesgo para el aumento.'];
+  const cook = e.puesto === 'Cocina', plan = cook ? CREC_COCINA : null, M = 30.4375, hoy = today();
+  const d = Math.max(0, Math.floor((new Date() - pd(ing)) / DAY));
+  const k = Math.min(3, Math.floor(d / (3 * M))), fin = k >= 3, p = fin ? 1 : (d - k * 3 * M) / (3 * M);   // la barra verde se reinicia cada 3 meses
+  const gL = Math.min(p / .5, 1) * 100, gT = Math.max(0, (p - .5) / .5) * 100;
+  const san = S.sanciones.filter(s => s.empleadoId === e.id && s.fecha >= ing && CREC_PESOS[s.tipo]);
+  const val = (s, a) => CREC_PESOS[s.tipo] * Math.pow(.5, Math.max(0, (pd(a) - pd(s.fecha)) / DAY) / CREC_VIDA);   // el peso de cada sanción decae con el tiempo
+  const ptsAt = a => san.filter(s => s.fecha <= a).reduce((t, s) => t + val(s, a), 0);
+  const pts = ptsAt(hoy), rp = Math.min(100, pts), rB = Math.min(rp / 50, 1) * 100, rR = Math.max(0, (rp - 50) / 50) * 100;
+  const alerta = pts >= 100 ? ['danger', 'La barra llegó al final: hay que tomar una decisión (desvinculación u otra medida).'] : pts >= 50 ? ['warn', 'La barra pasó la mitad: no puede recibir el aumento mientras siga así.'] : ['ok', 'Sin riesgo para el aumento.'];
   const et = plan && plan.etapas.find(x => d < x[0]);
   const fechaHito = mes => { const t = pd(ing); t.setMonth(t.getMonth() + mes); return fmtISO(t); };
   const sueldoN = n => plan ? money(plan.sueldos[n]) : '';
-  const marks = CREC_NIVELES.map(x => `<div class="crec-mk" style="bottom:${x.mes / 9 * 100}%"><span>Mes ${x.mes}${plan ? ' · ' + sueldoN(x.n) : ''}</span></div>`).join('');
+  const ev = (e.ciclo && e.ciclo.evals) || {};
   const btn = (n, v, t, on) => `<button type="button" class="btn sm ${on ? 'primary' : ''}" data-act="crecEval" data-n="${n}" data-v="${v}">${t}</button>`;
   const hitos = CREC_NIVELES.map(x => {
-    const lleg = d >= Math.round(x.mes * M), v = ev[x.n];
-    const est = !lleg ? `faltan ${Math.round(x.mes * M) - d} días` : v === 'no' ? 'No aprobó: puede repetir a los 30 días' : v === 'ok' ? (pts >= 50 ? 'Aprobó, pero perdió el aumento (barra roja)' : 'Aprobó: corresponde el aumento') : 'Evaluación pendiente';
-    return `<tr><td><b>Nivel ${x.n}</b><div class="muted">Mes ${x.mes} · ${fdate(fechaHito(x.mes))}</div></td><td class="num">${sueldoN(x.n) || '—'}</td><td>${est}${lleg ? `<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">${btn(x.n, 'ok', 'Aprobó', v === 'ok')}${btn(x.n, 'no', 'No aprobó', v === 'no')}${v ? btn(x.n, '', 'Quitar', false) : ''}</div>` : ''}</td></tr>`;
+    const fh = fechaHito(x.mes), lleg = hoy >= fh, v = ev[x.n], pr = ptsAt(lleg ? fh : hoy);
+    const est = !lleg ? `faltan ${Math.round(pd(fh) / DAY - pd(hoy) / DAY)} días` : v === 'no' ? 'No aprobó: puede repetir a los 30 días' : v === 'ok' ? (pr >= 50 ? 'Aprobó, pero perdió el aumento (barra roja)' : 'Aprobó: corresponde el aumento') : 'Evaluación pendiente';
+    return `<tr><td><b>Nivel ${x.n}</b><div class="muted">Mes ${x.mes} · ${fdate(fh)}</div></td><td class="num">${sueldoN(x.n) || '—'}</td><td>${est}${lleg ? `<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">${btn(x.n, 'ok', 'Aprobó', v === 'ok')}${btn(x.n, 'no', 'No aprobó', v === 'no')}${v ? btn(x.n, '', 'Quitar', false) : ''}</div>` : ''}</td></tr>`;
   }).join('');
-  const prox = CREC_NIVELES.find(x => d < Math.round(x.mes * M));
+  const sig = fin ? null : CREC_NIVELES[k], faltan = sig ? Math.max(0, Math.round(sig.mes * M) - d) : 0;
   const ev2 = [...his.map(h => ({ ts: h.ts, t: h.texto })), ...com.map(c => ({ ts: c.ts, t: 'Comentario: ' + c.texto })), { ts: ing + 'T00:00:00', t: 'Ingreso a la empresa' }].sort((a, b) => b.ts.localeCompare(a.ts));
-  return `<div class="crec">
-    <div class="crec-g"><div class="muted" style="font-size:12px;margin-bottom:6px">Tiempo · ${Math.round(pct)}%</div><div class="crec-gb"><i style="height:${pct}%"></i>${marks}</div></div>
-    <div class="crec-main">
-      <div class="card crec-id">${avatarHtml(e, 84)}<div><h3 style="margin:0">${esc(e.nombre)} ${esc(e.apellido)}</h3><div class="muted">${esc(e.local || 'Sin local')} · ${esc(e.puesto)}</div></div></div>
-      <div class="card"><h3>Información del puesto</h3><table><tbody>
-        <tr><td class="muted">Fecha de ingreso</td><td>${fdate(ing)}</td></tr>
-        <tr><td class="muted">Antigüedad</td><td>${d} días (${(d / M).toFixed(1).replace('.', ',')} meses)</td></tr>
-        <tr><td class="muted">Sueldo actual</td><td>${money(e.sueldoActual)}</td></tr>
-        <tr><td class="muted">Modalidad</td><td>${esc(e.modalidad || '—')}</td></tr>
-        <tr><td class="muted">Etapa de capacitación</td><td>${plan ? (et ? `<b>${et[1]}</b><div class="muted">${et[2]}</div>` : '<b>Ciclo de 9 meses completo</b>') : '<span class="muted">Contenido de este puesto: sin definir</span>'}</td></tr>
-        <tr><td class="muted">Próximo aumento</td><td>${prox ? `Nivel ${prox.n} el ${fdate(fechaHito(prox.mes))}${plan ? ' · ' + sueldoN(prox.n) : ''}` : 'Ciclo completo'}</td></tr>
-      </tbody></table></div>
-      <div class="card"><h3>Aumentos y evaluación trimestral</h3><table><tbody>${hitos}</tbody></table>
-        <details style="margin-top:8px"><summary class="muted">Cómo se evalúa</summary><p class="muted" style="margin:6px 0">Se aprueba con 75 puntos o más y al menos la mitad en cada criterio. Si no aprueba, mantiene el sueldo y repite a los 30 días. Un aumento otorgado no se retira.</p><table><tbody>${CREC_EVAL.map(c => `<tr><td>${c[0]}</td><td class="num">${c[1]} pts</td></tr>`).join('')}</tbody></table></details></div>
+  const f1 = n => n.toFixed(1).replace('.', ',');
+  return `<div class="crec-f">
+    <div class="crec-t" title="Barra verde: tiempo del trimestre"><i style="width:${gT}%"></i></div>
+    <div class="crec-l"><i style="height:${gL}%"></i></div>
+    <div class="crec-c">
+      <div class="card crec-top"><span class="chip st-ok" style="background:#E1F3E1;color:#2F7D4F">${fin ? 'Ciclo de 9 meses completo' : `Trimestre ${k + 1} de 3 · ${Math.round(p * 100)}%`}</span>
+        ${sig ? `<span>Faltan <b>${faltan} días</b> para la evaluación del Nivel ${sig.n} (${fdate(fechaHito(sig.mes))})${plan ? ' · aumento a ' + sueldoN(sig.n) : ''}. La barra verde vuelve a cero después.</span>` : '<span>Se cumplieron los tres trimestres del plan.</span>'}</div>
+      <div class="crec-cols">
+        <div class="crec-main">
+          <div class="card crec-id">${avatarHtml(e, 84)}<div><h3 style="margin:0">${esc(e.nombre)} ${esc(e.apellido)}</h3><div class="muted">${esc(e.local || 'Sin local')} · ${esc(e.puesto)}</div></div></div>
+          <div class="card"><h3>Información del puesto</h3><table><tbody>
+            <tr><td class="muted">Fecha de ingreso</td><td>${fdate(ing)}</td></tr>
+            <tr><td class="muted">Antigüedad</td><td>${d} días (${f1(d / M)} meses)</td></tr>
+            <tr><td class="muted">Sueldo actual</td><td>${money(e.sueldoActual)}</td></tr>
+            <tr><td class="muted">Modalidad</td><td>${esc(e.modalidad || '—')}</td></tr>
+            <tr><td class="muted">Etapa de capacitación</td><td>${plan ? (et ? `<b>${et[1]}</b><div class="muted">${et[2]}</div>` : '<b>Ciclo de 9 meses completo</b>') : '<span class="muted">Contenido de este puesto: sin definir</span>'}</td></tr>
+          </tbody></table></div>
+          <div class="card"><h3>Aumentos y evaluación trimestral</h3><table><tbody>${hitos}</tbody></table>
+            <details style="margin-top:8px"><summary class="muted">Cómo se evalúa</summary><p class="muted" style="margin:6px 0">Se aprueba con 75 puntos o más y al menos la mitad en cada criterio. Si no aprueba, mantiene el sueldo y repite a los 30 días. Un aumento otorgado no se retira.</p><table><tbody>${CREC_EVAL.map(c => `<tr><td>${c[0]}</td><td class="num">${c[1]} pts</td></tr>`).join('')}</tbody></table></details></div>
+        </div>
+        <div class="card crec-h"><h3>Historial de todo</h3><div class="crec-sc hist">${ev2.map(x => `<p><time>${new Date(x.ts).toLocaleString('es-AR')}</time>${esc(x.t)}</p>`).join('')}</div></div>
+      </div>
+      <div class="card"><h3 style="margin-top:0">Barra roja de sanciones <span class="chip" style="margin-left:8px">${f1(pts)} / 100</span></h3>
+        <p class="${alerta[0] === 'ok' ? 'muted' : 'v-bad'}" style="margin:0 0 8px"><b>${alerta[1]}</b></p>
+        <p class="muted" style="margin:0 0 8px">No se reinicia. Llena primero la barra de abajo (50 = pierde el aumento) y después la del costado derecho (100 = decisión). Cada sanción pierde la mitad de su peso cada ${CREC_VIDA} días: varias juntas y recientes pesan mucho más que las mismas repartidas en meses. Las licencias no suman.</p>
+        ${san.length ? `<table><thead><tr><th>Fecha</th><th>Tipo</th><th class="num">Al registrarse</th><th class="num">Hoy cuenta</th></tr></thead><tbody>${san.sort((a, b) => b.fecha.localeCompare(a.fecha)).map(s => `<tr><td>${fdate(s.fecha)}</td><td>${esc(s.tipo)}</td><td class="num">${CREC_PESOS[s.tipo]}</td><td class="num">${f1(val(s, hoy))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Sin sanciones desde el ingreso.</p>'}</div>
     </div>
-    <div class="card crec-h"><h3>Historial de todo</h3><div class="crec-sc hist">${ev2.map(x => `<p><time>${new Date(x.ts).toLocaleString('es-AR')}</time>${esc(x.t)}</p>`).join('')}</div></div>
-  </div>
-  <div class="card crec-red"><h3 style="margin-top:0">Barra de sanciones <span class="chip" style="margin-left:8px">${pts} / 100</span></h3>
-    <div class="crec-rb"><i style="width:${rp}%"></i><b style="left:50%"></b><b style="left:calc(100% - 2px)"></b><em style="left:50%">50: pierde el aumento</em><em style="left:100%;transform:translateX(-100%)">100: decisión</em></div>
-    <p class="${alerta[0] === 'ok' ? 'muted' : 'v-bad'}" style="margin:0"><b>${alerta[1]}</b> <span class="muted">Suman las sanciones desde el ingreso: apercibimiento ${CREC_PESOS['Apercibimiento']}, suspensión ${CREC_PESOS['Suspensión']}, otra ${CREC_PESOS['Otra']}. Las licencias no suman.</span></p></div>`;
+    <div class="crec-r" title="Barra roja: tramo final (50 a 100)"><i style="height:${rR}%"></i></div>
+    <div class="crec-b" title="Barra roja: primera mitad (0 a 50)"><i style="width:${rB}%"></i></div>
+  </div>`;
 }
 function renderDetail() {
   UI.dirty = false;
@@ -4678,4 +4694,3 @@ jbInit();
 </script>
 </body>
 </html>
-  

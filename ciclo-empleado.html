@@ -86,6 +86,18 @@ td.num,th.num{text-align:right}
 .st-liquidado{background:#D3E8E3;color:#0A5343}.st-preingreso{background:#DCE7F3;color:#28527F}
 .cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
 .cols.liq{grid-template-columns:minmax(0,340px) minmax(0,1fr)}
+.dtabs{display:flex;gap:6px;margin:0 0 14px}.dtabs button{background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:7px 16px;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}.dtabs button[aria-current=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.dpane[hidden]{display:none!important}
+.crec{display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,.85fr);gap:16px;align-items:stretch}
+.crec-g{display:flex;flex-direction:column}.crec-gb{position:relative;flex:1;min-height:480px;width:22px;margin-left:8px;border:1px solid var(--line);border-radius:12px;background:#E8EFEC}
+.crec-gb i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#8BC34A,#5FA318);border-radius:11px}
+.crec-mk{position:absolute;left:-6px;width:140px;border-top:2px dashed var(--ink)}.crec-mk span{position:absolute;left:36px;top:-10px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--bg);padding:0 4px;border-radius:4px}
+.crec-main{display:flex;flex-direction:column;gap:16px}.crec-id{display:flex;gap:16px;align-items:center}
+.crec-h{display:flex;flex-direction:column}.crec-sc{flex:1;max-height:640px;overflow-y:auto}
+.crec-red{margin-top:16px}.crec-rb{position:relative;height:22px;border:1px solid var(--line);border-radius:12px;background:#F5E3E0;margin:8px 0 34px}
+.crec-rb i{position:absolute;left:0;top:0;bottom:0;background:#D8352A;border-radius:11px}.crec-rb b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}.crec-rb em{position:absolute;top:28px;font-style:normal;font-size:12px;white-space:nowrap;transform:translateX(-50%)}
+@media(max-width:860px){.crec{grid-template-columns:1fr}.crec-gb{min-height:200px;flex:none}}
+
 @media(max-width:860px){.cols,.cols.liq{grid-template-columns:1fr}}
 @media(max-width:640px){
   #v-emp .grid tbody{display:block}
@@ -1895,6 +1907,60 @@ async function tbAbrir(u) {
   try { const r = await fetch(u), b = await r.blob(); window.open(URL.createObjectURL(b), '_blank'); } catch (e) { toast('No se pudo abrir el archivo.'); }
 }
 
+/* ===== Ciclo de crecimiento (plan de capacitación): solo puestos por debajo de supervisor ===== */
+const CREC_PUESTOS = ['Bacha', 'Pasteleria', 'Limpieza', 'Almacen', 'Vigilancia', 'Caja', 'Recepcion', 'Camarero', 'Camarero Jr', 'Corredor', 'Barra', 'Cocina', 'Produccion', 'Volante', 'Valet Parking', 'Mantenimiento'];
+const CREC_PESOS = { 'Apercibimiento': 20, 'Suspensión': 40, 'Otra': 10 };   // puntos de la barra roja: 50 = pierde el aumento, 100 = hay que decidir
+const CREC_NIVELES = [1, 2, 3].map(n => ({ n, mes: n * 3 }));
+const CREC_EVAL = [['Ejecución técnica y rotación de partidas', 30], ['Tiempos de salida y calidad (sin errores)', 20], ['Control de mermas e inventarios', 20], ['Higiene, BPM y procedimientos', 15], ['Puntualidad, asistencia y trabajo en equipo', 15]];
+const CREC_COCINA = { sueldos: [850000, 915000, 980000, 1050000], etapas: [
+  [7, 'Semana 1: Inducción', 'Normas del local, higiene y manipulación de alimentos (BPM), alérgenos, seguridad, maquinaria y cuaderno de notas del chef.'],
+  [14, 'Semana 2: Producción y Mise en Place', 'Cortes, porcionado, etiquetado (FIFO/PEPS), rotación de cámaras, recetas base e inventario de fin de turno.'],
+  [28, 'Semanas 3 y 4: Partida Fría / Cebichería', 'Producto de mar, armados en frío, salsas, leches de tigre, presentación y tiempos de despacho en frío.'],
+  [91, 'Meses 2 y 3: Fritos y Wok / Salteados', 'Control de temperaturas y aceites, puntos de fritura, fuego alto en wok y coordinación con la línea.'],
+  [182, 'Meses 4 a 6: Brasa / Plancha y Despacho', 'Puntos de cocción, lectura de comandas, tiempos de salida, armado final y control de calidad.'],
+  [274, 'Meses 7 a 9: Polivalencia y Referente', 'Dominio autónomo de todas las partidas y guía de cocineros nuevos.']] };
+const crecAplica = p => CREC_PUESTOS.includes((p || '').trim());
+function crecHtml(e, his, com) {
+  const ing = e.fechaIngreso;
+  if (!ing) return '<div class="card muted">Cargá la fecha de ingreso en el legajo para ver el ciclo de crecimiento.</div>';
+  const cook = e.puesto === 'Cocina', plan = cook ? CREC_COCINA : null, M = 30.4375;
+  const d = Math.max(0, Math.floor((new Date() - pd(ing)) / DAY)), pct = Math.min(100, d / (9 * M) * 100);
+  const ev = (e.ciclo && e.ciclo.evals) || {};
+  const pts = S.sanciones.filter(s => s.empleadoId === e.id && s.fecha >= ing).reduce((t, s) => t + (CREC_PESOS[s.tipo] || 0), 0), rp = Math.min(100, pts);
+  const alerta = pts >= 100 ? ['danger', 'La barra llegó al final: hay que tomar una decisión (desvinculación u otra medida).'] : pts >= 50 ? ['warn', 'La barra pasó la mitad: ya no puede recibir el aumento de este ciclo.'] : ['ok', 'Sin riesgo para el aumento.'];
+  const et = plan && plan.etapas.find(x => d < x[0]);
+  const fechaHito = mes => { const t = pd(ing); t.setMonth(t.getMonth() + mes); return fmtISO(t); };
+  const sueldoN = n => plan ? money(plan.sueldos[n]) : '';
+  const marks = CREC_NIVELES.map(x => `<div class="crec-mk" style="bottom:${x.mes / 9 * 100}%"><span>Mes ${x.mes}${plan ? ' · ' + sueldoN(x.n) : ''}</span></div>`).join('');
+  const btn = (n, v, t, on) => `<button type="button" class="btn sm ${on ? 'primary' : ''}" data-act="crecEval" data-n="${n}" data-v="${v}">${t}</button>`;
+  const hitos = CREC_NIVELES.map(x => {
+    const lleg = d >= Math.round(x.mes * M), v = ev[x.n];
+    const est = !lleg ? `faltan ${Math.round(x.mes * M) - d} días` : v === 'no' ? 'No aprobó: puede repetir a los 30 días' : v === 'ok' ? (pts >= 50 ? 'Aprobó, pero perdió el aumento (barra roja)' : 'Aprobó: corresponde el aumento') : 'Evaluación pendiente';
+    return `<tr><td><b>Nivel ${x.n}</b><div class="muted">Mes ${x.mes} · ${fdate(fechaHito(x.mes))}</div></td><td class="num">${sueldoN(x.n) || '—'}</td><td>${est}${lleg ? `<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">${btn(x.n, 'ok', 'Aprobó', v === 'ok')}${btn(x.n, 'no', 'No aprobó', v === 'no')}${v ? btn(x.n, '', 'Quitar', false) : ''}</div>` : ''}</td></tr>`;
+  }).join('');
+  const prox = CREC_NIVELES.find(x => d < Math.round(x.mes * M));
+  const ev2 = [...his.map(h => ({ ts: h.ts, t: h.texto })), ...com.map(c => ({ ts: c.ts, t: 'Comentario: ' + c.texto })), { ts: ing + 'T00:00:00', t: 'Ingreso a la empresa' }].sort((a, b) => b.ts.localeCompare(a.ts));
+  return `<div class="crec">
+    <div class="crec-g"><div class="muted" style="font-size:12px;margin-bottom:6px">Tiempo · ${Math.round(pct)}%</div><div class="crec-gb"><i style="height:${pct}%"></i>${marks}</div></div>
+    <div class="crec-main">
+      <div class="card crec-id">${avatarHtml(e, 84)}<div><h3 style="margin:0">${esc(e.nombre)} ${esc(e.apellido)}</h3><div class="muted">${esc(e.local || 'Sin local')} · ${esc(e.puesto)}</div></div></div>
+      <div class="card"><h3>Información del puesto</h3><table><tbody>
+        <tr><td class="muted">Fecha de ingreso</td><td>${fdate(ing)}</td></tr>
+        <tr><td class="muted">Antigüedad</td><td>${d} días (${(d / M).toFixed(1).replace('.', ',')} meses)</td></tr>
+        <tr><td class="muted">Sueldo actual</td><td>${money(e.sueldoActual)}</td></tr>
+        <tr><td class="muted">Modalidad</td><td>${esc(e.modalidad || '—')}</td></tr>
+        <tr><td class="muted">Etapa de capacitación</td><td>${plan ? (et ? `<b>${et[1]}</b><div class="muted">${et[2]}</div>` : '<b>Ciclo de 9 meses completo</b>') : '<span class="muted">Contenido de este puesto: sin definir</span>'}</td></tr>
+        <tr><td class="muted">Próximo aumento</td><td>${prox ? `Nivel ${prox.n} el ${fdate(fechaHito(prox.mes))}${plan ? ' · ' + sueldoN(prox.n) : ''}` : 'Ciclo completo'}</td></tr>
+      </tbody></table></div>
+      <div class="card"><h3>Aumentos y evaluación trimestral</h3><table><tbody>${hitos}</tbody></table>
+        <details style="margin-top:8px"><summary class="muted">Cómo se evalúa</summary><p class="muted" style="margin:6px 0">Se aprueba con 75 puntos o más y al menos la mitad en cada criterio. Si no aprueba, mantiene el sueldo y repite a los 30 días. Un aumento otorgado no se retira.</p><table><tbody>${CREC_EVAL.map(c => `<tr><td>${c[0]}</td><td class="num">${c[1]} pts</td></tr>`).join('')}</tbody></table></details></div>
+    </div>
+    <div class="card crec-h"><h3>Historial de todo</h3><div class="crec-sc hist">${ev2.map(x => `<p><time>${new Date(x.ts).toLocaleString('es-AR')}</time>${esc(x.t)}</p>`).join('')}</div></div>
+  </div>
+  <div class="card crec-red"><h3 style="margin-top:0">Barra de sanciones <span class="chip" style="margin-left:8px">${pts} / 100</span></h3>
+    <div class="crec-rb"><i style="width:${rp}%"></i><b style="left:50%"></b><b style="left:calc(100% - 2px)"></b><em style="left:50%">50: pierde el aumento</em><em style="left:100%;transform:translateX(-100%)">100: decisión</em></div>
+    <p class="${alerta[0] === 'ok' ? 'muted' : 'v-bad'}" style="margin:0"><b>${alerta[1]}</b> <span class="muted">Suman las sanciones desde el ingreso: apercibimiento ${CREC_PESOS['Apercibimiento']}, suspensión ${CREC_PESOS['Suspensión']}, otra ${CREC_PESOS['Otra']}. Las licencias no suman.</span></p></div>`;
+}
 function renderDetail() {
   UI.dirty = false;
   const isNew = UI.detail === 'new';
@@ -1921,6 +1987,7 @@ function renderDetail() {
       + del.map(n => `<tr><td>${fdate(n.fecha)}</td><td class="num">${+n.horas} hs</td><td>${esc(n.motivo || '—')}</td><td></td><td class="num">${money((+n.horas || 0) * vHx)}</td><td class="num"><button class="btn sm danger" data-act="delNovedad" data-id="${n.id}" aria-label="Quitar horas extra del ${fdate(n.fecha)}">Quitar</button></td></tr>`).join(''); }).join('');
   const liqs = S.liquidaciones.filter(l => l.empleadoId === e.id);
   const canEgreso = ['activo', 'licencia', 'egreso'].includes(e.estado);
+  const crec = !isNew && crecAplica(e.puesto), tabC = crec && UI.detTab === 'cic';
 
   hxSel = new Set(); hxMes = '';
   const hxF = (hxLast && hxLast.id === e.id) ? hxLast.fecha : today(), hxMotL = (hxLast && hxLast.id === e.id) ? hxLast.motivo : '';
@@ -1932,7 +1999,8 @@ function renderDetail() {
     <button class="btn primary ${UI.dirty ? 'dirty' : ''}" type="button" style="margin-left:${isNew ? 'auto' : '0'}" data-act="saveEmp" title="Atajo: Ctrl+D">${isNew ? 'Crear empleado' : 'Guardar cambios'}<span class="dirtytxt"> · sin guardar</span></button><button class="btn" type="button" data-act="draftDescartar" ${UI.dirty ? '' : 'hidden'}>Descartar cambios</button>
     ${!isNew && canEgreso ? `<button class="btn primary" data-act="startEgreso">Iniciar egreso y liquidar</button>` : ''}</div>
   <input type="file" id="foto-in" accept="image/*" hidden>
-  <div class="cols">
+  ${crec ? `<div class="dtabs"><button type="button" data-act="detTab" data-t="leg" aria-current="${!tabC}">Legajo</button><button type="button" data-act="detTab" data-t="cic" aria-current="${tabC}">Ciclo de crecimiento</button></div>` : ''}
+  <div class="cols dpane" id="d-leg" ${tabC ? 'hidden' : ''}>
    <form class="card" id="emp-form" onsubmit="return false">
     <div class="secs-tools"><button type="button" class="btn sm" data-act="secsAll">Contraer / expandir todo</button></div>
     ${so('personales', 'Datos personales')}
@@ -2032,7 +2100,7 @@ function renderDetail() {
     </div>
     <div class="card"><h3>Historial</h3><div class="hist">${his.length ? his.map(h => `<p><time>${new Date(h.ts).toLocaleString('es-AR')}</time>${esc(h.texto)}</p>`).join('') : '<p class="muted">Sin movimientos.</p>'}</div></div>
    </div>`}
-  </div>`;
+  </div>${crec ? `<div class="dpane" id="d-cic" ${tabC ? '' : 'hidden'}>${crecHtml(e, his, com)}</div>` : ''}`;
   UI.formBase = formVals($('#emp-form'));                            // cómo estaba el formulario al abrirse: sirve para saber qué cambiaste vos
   if (!UI.noDraft) draftRestore();
   hxSync();
@@ -4063,7 +4131,9 @@ const ACT = {
     e.fotoV = ''; log(e.id, 'Foto de perfil quitada'); save(); fotoPintar(e.id); paintFotoBox(); toast('Foto quitada');
   },
   newEmp: () => { UI.detail = 'new'; UI.fotoNueva = null; renderEmp(); window.scrollTo(0, 0); },
-  openEmp: b => { UI.detail = b.dataset.id; go('emp'); },
+  openEmp: b => { UI.detail = b.dataset.id; UI.detTab = 'leg'; go('emp'); },
+  detTab: b => { UI.detTab = b.dataset.t; $$('.dpane').forEach(x => x.hidden = x.id !== 'd-' + b.dataset.t); $$('.dtabs button').forEach(x => x.setAttribute('aria-current', x.dataset.t === b.dataset.t)); },
+  crecEval: b => { const e = empActual(); if (!e) return; const c = e.ciclo = e.ciclo || {}; c.evals = c.evals || {}; const v = b.dataset.v; if (v) c.evals[b.dataset.n] = v; else delete c.evals[b.dataset.n]; log(e.id, `Ciclo de crecimiento: evaluación del Nivel ${b.dataset.n} ` + (v === 'ok' ? 'aprobada' : v === 'no' ? 'no aprobada' : 'quitada')); save(); keepForm(renderDetail); },
   back: () => { UI.detail = null; UI.fotoNueva = null; renderEmp(); },
   calMes: b => { const d = +b.dataset.d; if (d === 0) UI.calMes = today().slice(0, 7); else { let [y, m] = (UI.calMes || today().slice(0, 7)).split('-').map(Number); m += d; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } UI.calMes = `${y}-${String(m).padStart(2, '0')}`; } UI.calDia = null; renderCal(); },
   calDia: b => { UI.calDia = UI.calDia === b.dataset.d ? null : b.dataset.d; keepScroll(renderCal); },
@@ -4608,3 +4678,4 @@ jbInit();
 </script>
 </body>
 </html>
+  

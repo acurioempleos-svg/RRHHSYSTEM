@@ -22,7 +22,7 @@ header h1{font-size:16px;font-weight:600;margin:0;letter-spacing:.01em;flex:none
 .tabs button[aria-current=page]{background:#ffffff1c;color:#fff}
 .hdr-right{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:13px;color:#B9C7CB;flex:none}
 .hdr-right .warn{color:#F2C46B}
-.detail-bar{position:sticky;top:var(--hh,58px);z-index:4;background:var(--bg);padding:10px 0;margin:0 0 14px}
+.detail-bar[hidden]{display:none!important}.detail-bar{position:sticky;top:var(--hh,58px);z-index:4;background:var(--bg);padding:10px 0;margin:0 0 14px}
 main{max-width:1180px;margin:0 auto;padding:22px}
 .view[hidden]{display:none}
 h2{font-size:17px;margin:0 0 12px;font-weight:600}
@@ -2018,7 +2018,7 @@ function renderDetail() {
   const hxMot = (() => { const c = {}; S.novedades.forEach(n => { if (n.tipo === 'hsextra' && n.motivo) c[n.motivo] = (c[n.motivo] || 0) + 1; });
     const a = Object.keys(c).sort((x, y) => c[y] - c[x]); ['Cubrió a un compañero', 'Salón lleno', 'Cierre tarde'].forEach(x => { if (!a.includes(x)) a.push(x); }); return a.slice(0, 4); })();
   $('#v-emp').innerHTML = `
-  <div class="bar detail-bar"><button class="btn" data-act="back">Volver a empleados</button>${isNew ? '' : '<button class="btn" data-act="fichaPrint">Imprimir ficha / PDF</button>'}
+  <div class="bar detail-bar" id="det-bar" ${tabC ? 'hidden' : ''}><button class="btn" data-act="back">Volver a empleados</button>${isNew ? '' : '<button class="btn" data-act="fichaPrint">Imprimir ficha / PDF</button>'}
     ${isNew ? '' : `<h2 style="margin:0 0 0 6px;align-self:center">${esc(e.apellido)}, ${esc(e.nombre)}</h2><span style="margin:0 auto;align-self:center">${chip(e.estado)}</span>`}
     <button class="btn primary ${UI.dirty ? 'dirty' : ''}" type="button" style="margin-left:${isNew ? 'auto' : '0'}" data-act="saveEmp" title="Atajo: Ctrl+D">${isNew ? 'Crear empleado' : 'Guardar cambios'}<span class="dirtytxt"> · sin guardar</span></button><button class="btn" type="button" data-act="draftDescartar" ${UI.dirty ? '' : 'hidden'}>Descartar cambios</button>
     ${!isNew && canEgreso ? `<button class="btn primary" data-act="startEgreso">Iniciar egreso y liquidar</button>` : ''}</div>
@@ -4157,7 +4157,7 @@ const ACT = {
   },
   newEmp: () => { UI.detail = 'new'; UI.fotoNueva = null; renderEmp(); window.scrollTo(0, 0); },
   openEmp: b => { UI.detail = b.dataset.id; UI.detTab = 'leg'; go('emp'); },
-  detTab: b => { UI.detTab = b.dataset.t; setTimeout(crecFit, 0); $$('.dpane').forEach(x => x.hidden = x.id !== 'd-' + b.dataset.t); $$('.dtabs button').forEach(x => x.setAttribute('aria-current', x.dataset.t === b.dataset.t)); },
+  detTab: b => { UI.detTab = b.dataset.t; const db = $('#det-bar'); if (db) db.hidden = b.dataset.t === 'cic'; setTimeout(crecFit, 0); $$('.dpane').forEach(x => x.hidden = x.id !== 'd-' + b.dataset.t); $$('.dtabs button').forEach(x => x.setAttribute('aria-current', x.dataset.t === b.dataset.t)); },
   crecEval: b => { const e = empActual(); if (!e) return; const c = e.ciclo = e.ciclo || {}; c.evals = c.evals || {}; const v = b.dataset.v; if (v) c.evals[b.dataset.n] = v; else delete c.evals[b.dataset.n]; log(e.id, `Ciclo de crecimiento: evaluación del Nivel ${b.dataset.n} ` + (v === 'ok' ? 'aprobada' : v === 'no' ? 'no aprobada' : 'quitada')); save(); keepForm(renderDetail); },
   back: () => { UI.detail = null; UI.fotoNueva = null; renderEmp(); },
   calMes: b => { const d = +b.dataset.d; if (d === 0) UI.calMes = today().slice(0, 7); else { let [y, m] = (UI.calMes || today().slice(0, 7)).split('-').map(Number); m += d; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } UI.calMes = `${y}-${String(m).padStart(2, '0')}`; } UI.calDia = null; renderCal(); },
@@ -4703,3 +4703,4 @@ jbInit();
 </script>
 </body>
 </html>
+  

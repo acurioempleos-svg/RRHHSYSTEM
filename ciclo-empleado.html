@@ -93,12 +93,12 @@ td.num,th.num{text-align:right}
 .crec-t{grid-column:1/4;grid-row:1;border-radius:12px 12px 12px 0}.crec-l{grid-column:1;grid-row:2;margin-top:-12px;border-radius:0 0 12px 12px}.crec-c{grid-column:2;grid-row:2;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:16px;min-width:0;min-height:0}.crec-r{grid-column:3;grid-row:2;margin-bottom:-12px;border-radius:12px 12px 0 0}.crec-b{grid-column:1/4;grid-row:3;border-radius:12px 0 12px 12px}
 .crec-t i,.crec-b i{position:absolute;left:0;top:0;bottom:0}.crec-l i,.crec-r i{position:absolute;left:0;right:0;bottom:0}
 .crec-t i{border-radius:12px 12px 12px 0}.crec-l i{border-radius:0 0 12px 12px}.crec-r i{border-radius:12px 12px 0 0}.crec-b i{border-radius:12px 0 12px 12px}
-.crec-t i,.crec-l i{background:linear-gradient(90deg,#8BC34A,#5FA318)}.crec-l i{background:linear-gradient(0deg,#8BC34A,#5FA318)}.crec-b i{background:linear-gradient(90deg,#E8574B,#C9281C)}.crec-r i{background:linear-gradient(0deg,#E8574B,#C9281C)}
+.crec-t i,.crec-l i{background:#5FA318}.crec-b i,.crec-r i{background:#C9281C}
 .crec-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 18px}
 .crec-main{display:flex;flex-direction:column;gap:16px;min-width:0;min-height:0;overflow-y:auto;padding-right:4px}.crec-main>*{flex:none}.crec-main .card{padding:12px 16px}.crec-main td,.crec-main th{padding-top:5px;padding-bottom:5px}.crec-main .crec-top{padding:10px 14px}.crec-id{display:flex;gap:16px;align-items:center}
 .crec-h{display:flex;flex-direction:column;min-height:0;min-width:0}.crec-sc,.crec-sc.hist{flex:1;min-height:0;max-height:none;overflow-y:auto}
 .crec-sc p{padding:6px 8px;border-left:4px solid transparent}.crec-sc p.bien{background:#E7F4E4;border-left-color:#5FA318}.crec-sc p.mal{background:#FBE7E4;border-left-color:#C9281C}
-.crec-leg{float:right;font-size:12px;font-weight:500;color:var(--muted)}.crec-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}.crec-leg .g{background:#5FA318}.crec-leg .r{background:#C9281C}
+.crec-leg{float:right;font-size:12px;font-weight:500;color:var(--muted);display:inline-flex;gap:6px}.crec-leg button{display:inline-flex;align-items:center;gap:5px;font:inherit;color:var(--muted);background:var(--panel,#fff);border:1px solid var(--line);border-radius:99px;padding:3px 10px;cursor:pointer}.crec-leg button:hover{border-color:var(--muted)}.crec-leg button[aria-pressed=true]{color:#fff;border-color:transparent}.crec-leg button.bien[aria-pressed=true]{background:#5FA318}.crec-leg button.mal[aria-pressed=true]{background:#C9281C}.crec-leg button[aria-pressed=true] i{background:#fff}.crec-h[data-f=bien] .crec-sc p:not(.bien),.crec-h[data-f=mal] .crec-sc p:not(.mal){display:none}.crec-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px}.crec-leg .g{background:#5FA318}.crec-leg .r{background:#C9281C}
 @media(max-width:860px){.crec-f{height:auto}.crec-c{grid-template-columns:1fr}.crec-main{overflow:visible}.crec-h{max-height:420px}}
 
 @media(max-width:860px){.cols,.cols.liq{grid-template-columns:1fr}}
@@ -1924,6 +1924,13 @@ const CREC_COCINA = { sueldos: [850000, 915000, 980000, 1050000], etapas: [
   [182, 'Meses 4 a 6: Brasa / Plancha y Despacho', 'Puntos de cocción, lectura de comandas, tiempos de salida, armado final y control de calidad.'],
   [274, 'Meses 7 a 9: Polivalencia y Referente', 'Dominio autónomo de todas las partidas y guía de cocineros nuevos.']] };
 const crecAplica = p => CREC_PUESTOS.includes((p || '').trim());
+let crecFiltro = '';
+function crecFiltrar(f, btn) {
+  crecFiltro = crecFiltro === f ? '' : f;
+  const h = btn.closest('.crec-h'); h.dataset.f = crecFiltro;
+  h.querySelectorAll('.crec-leg button').forEach(b => b.setAttribute('aria-pressed', String(b.classList.contains(crecFiltro))));
+  const sc = h.querySelector('.crec-sc'); if (sc) sc.scrollTop = 0;
+}
 const crecTono = t => /^Sanción|no aprobada|desvincul|despido|apercib|suspensi/i.test(t) ? 'mal' : /^Ingreso a la empresa|^Feriado trabajado|^Horas extra|evaluación del Nivel \d+ aprobada|^Agregado no remunerativo|aumento/i.test(t) ? 'bien' : '';
 function crecHtml(e, his, com) {
   const ing = e.fechaIngreso;
@@ -1972,7 +1979,7 @@ function crecHtml(e, his, com) {
         <details style="margin:0 0 8px"><summary class="muted">Cómo funciona la barra roja</summary><p class="muted" style="margin:6px 0 0">No se reinicia. Llena primero la barra de abajo (50 = pierde el aumento) y después la del costado derecho (100 = decisión). Cada sanción pierde la mitad de su peso cada ${CREC_VIDA} días: varias juntas y recientes pesan mucho más que las mismas repartidas en meses. Las licencias no suman.</p></details>
         ${san.length ? `<table><thead><tr><th>Fecha</th><th>Tipo</th><th class="num">Al registrarse</th><th class="num">Hoy cuenta</th></tr></thead><tbody>${san.sort((a, b) => b.fecha.localeCompare(a.fecha)).map(s => `<tr><td>${fdate(s.fecha)}</td><td>${esc(s.tipo)}</td><td class="num">${CREC_PESOS[s.tipo]}</td><td class="num">${f1(val(s, hoy))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">Sin sanciones desde el ingreso.</p>'}</div>
       </div>
-        <div class="card crec-h"><h3>Historial de todo <span class="crec-leg"><i class="g"></i>bueno<i class="r"></i>malo</span></h3><div class="crec-sc hist">${ev2.map(x => `<p class="${crecTono(x.t)}"><time>${new Date(x.ts).toLocaleString('es-AR')}</time>${esc(x.t)}</p>`).join('')}</div></div>
+        <div class="card crec-h" data-f="${crecFiltro}"><h3>Historial de todo <span class="crec-leg"><button type="button" class="bien" aria-pressed="${crecFiltro === 'bien'}" onclick="crecFiltrar('bien', this)"><i class="g"></i>bueno</button><button type="button" class="mal" aria-pressed="${crecFiltro === 'mal'}" onclick="crecFiltrar('mal', this)"><i class="r"></i>malo</button></span></h3><div class="crec-sc hist">${ev2.map(x => `<p class="${crecTono(x.t)}"><time>${new Date(x.ts).toLocaleString('es-AR')}</time>${esc(x.t)}</p>`).join('')}</div></div>
     </div>
     <div class="crec-r" title="Barra roja: tramo final (50 a 100)"><i style="height:${rR}%"></i></div>
     <div class="crec-b" title="Barra roja: primera mitad (0 a 50)"><i style="width:${rB}%"></i></div>
@@ -4703,4 +4710,3 @@ jbInit();
 </script>
 </body>
 </html>
-  

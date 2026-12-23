@@ -3610,6 +3610,10 @@ td.avn .av{margin-right:8px}
 .dias-est{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#ECECEC;color:#4a4a4a;margin-top:auto}
 .dias-card.si{border-color:#1E7F5C}.dias-card.si .dias-est{background:#E4F3EA;color:#1E7F5C}
 .dias-card.no{border-color:#B8341A}.dias-card.no .dias-est{background:#FDECE7;color:#B8341A}
+.dias-card.medio{border-color:#B7791F}.dias-card.medio .dias-est{background:#FFF2CC;color:#7A4E00}
+.dias-lin{font-size:12px;color:#B8341A;line-height:1.3}.dias-lin.ok{color:#1E7F5C}
+.dias-h{text-align:center;color:var(--navy);margin:18px 0 6px}
+.dias-t{min-width:90px}.dias-t[aria-pressed="true"]{background:var(--navy) !important;color:#fff !important}
 </style>
 <script>
 /* Días anteriores: cuadrícula con cara, nombre y si se presentó. Nunca muestra el día actual. */
@@ -3619,7 +3623,7 @@ td.avn .av{margin-right:8px}
   var tabs=document.querySelector('.tabs'), ref=document.getElementById('v-hor'); if(!tabs||!ref) return;
   var LK=['palermo','belgrano','bulnes','caseros','lamar','tanta'], NM=['Palermo','Belgrano','Bulnes','Caseros','La Mar','Tanta'];
   var LIBRE=/^(FRANCO$|VACACIONES$|CUMPLE|ESTUDIO|LICENCIA)/;
-  var D=null, fecha='', loc='todos', ver='todos', estado='';
+  var D=null, fecha='', loc='todos', ver='todos', tur='todos', estado='';
   var tb=document.createElement('button'); tb.type='button'; tb.className='tab'; tb.setAttribute('role','tab'); tb.setAttribute('data-tab','dias'); tb.setAttribute('aria-selected','false'); tb.textContent='Días anteriores';
   tabs.appendChild(tb);
   var v=document.createElement('div'); v.id='v-dias'; v.hidden=true; ref.after(v);
@@ -3643,61 +3647,123 @@ td.avn .av{margin-right:8px}
     if(D.sem&&D.sem.lunes===lu&&D.hor&&D.hor[k]) return D.hor[k].filas;
     return null;
   }
-  /* fichadas de una fecha: {id: {h, l}} */
+  function hm(x){if(!x.ts)return x.h;var d=new Date(x.ts);return p2(d.getHours())+':'+p2(d.getMinutes());}
+  function minu(h){var p=String(h).split(':');return (+p[0])*60+(+p[1]||0);}
+  /* pares entrada/salida cuya entrada es de la fecha (la salida puede ser de la madrugada siguiente) */
   function fichadas(f){
-    var alias={}, out={};
+    var alias={}, ev={}, visto={}, out={};
     Object.keys(D.faces||{}).forEach(function(k){var x=D.faces[k];if(x&&x.x&&window.__ciclo){var c=__ciclo.find(k);if(c)alias[x.rid]=c.id;}});
     var todas=(D.ll||[]).slice(); Object.keys(D.hist||{}).forEach(function(k){todas=todas.concat(D.hist[k]);});
-    todas.filter(function(x){return x.f===f;}).sort(function(a,b){return a.ts-b.ts;}).forEach(function(x){
-      var id=alias[x.id]||x.id, o=out[id]||(out[id]={h:'',l:x.l,n:x.n}); if(x.t!=='s'&&!o.h) o.h=x.h;});
+    todas.forEach(function(x){var id=alias[x.id]||x.id,k=id+'|'+x.ts;if(visto[k])return;visto[k]=1;(ev[id]=ev[id]||[]).push(x);});
+    function add(id,par){(out[id]=out[id]||[]).push(par);}
+    Object.keys(ev).forEach(function(id){var ab=null;
+      ev[id].sort(function(a,b){return a.ts-b.ts;}).forEach(function(x){
+        if(x.t!=='s'){ab={en:x,sa:null,l:x.l,n:x.n,f:x.f};if(x.f===f)add(id,ab);}
+        else if(ab&&x.ts-ab.en.ts<=20*36e5){ab.sa=x;ab=null;}
+        else{ab=null;if(x.f===f)add(id,{en:null,sa:x,l:x.l,n:x.n,f:x.f});}
+      });});
+    /* días viejos: solo se conserva la primera entrada */
     var arc=(D.arc||{})[f]||{};
-    Object.keys(arc).forEach(function(k){var id=alias[k]||k,p=String(arc[k]).split('|'); if(!out[id]) out[id]={h:p[0],l:p[1]}; else if(!out[id].h) out[id].h=p[0];});
+    Object.keys(arc).forEach(function(k){var id=alias[k]||k,p=String(arc[k]).split('|');
+      if(!out[id]) add(id,{en:{h:p[0],aut:p[2]==='a'},sa:null,l:p[1],viejo:1});});
     return out;
+  }
+  function tramos(t){
+    return t.split('/').map(function(x){
+      var m=/(\d{1,2})(?:[:.](\d{2}))?\D+(\d{1,2})(?:[:.](\d{2}))?/.exec(x), m1=/(?:^|[^\d])(\d{1,2})(?:[:.](\d{2}))?/.exec(' '+x);
+      if(!m1||+m1[1]>24) return null;
+      var a=+m1[1]*60+(+m1[2]||0), b=m?+m[3]*60+(+m[4]||0):null; if(b!==null&&b<=a) b+=1440;
+      return {s:a,e:b,txt:x.trim(),p:[]};
+    }).filter(Boolean);
+  }
+  function turnoDe(min){return min<720?'am':'pm';}
+  /* una tarjeta por turno: estado de la entrada y de la salida */
+  function tarjeta(base,turno,det,ps){
+    var en=null, sa=null, viejo=false;
+    ps.forEach(function(p){if(!en&&p.en)en=p.en; if(p.sa)sa=p.sa; if(p.viejo)viejo=true;});
+    var okE=!!en&&!en.aut, okS=!!sa&&!sa.aut;
+    function linea(nom,x,ok){
+      if(ok) return {ok:1,t:nom+' '+hm(x)+(x.man?' (manual)':'')};
+      return {ok:0,t:nom+': no fichó'+(x?' (sistema '+hm(x)+')':'')};
+    }
+    var o={id:base.id,n:base.n,l:base.l,turno:turno,det:det,lin:[linea('Entrada',en,okE),linea('Salida',sa,okS)]};
+    if(viejo&&!sa) o.lin[1]={ok:0,t:'Salida: no se conservó'};
+    if(!ps.length){o.cl='no';o.est='✕ No se presentó';o.lin=[];}
+    else if(okE&&okS){o.cl='si';o.est='✓ Entrada y salida';}
+    else if(viejo){o.cl='medio';o.est=okE?'Entrada registrada':'No fichó entrada';}
+    else if(okE){o.cl='medio';o.est='Solo entrada';}
+    else if(okS){o.cl='medio';o.est='Solo salida';}
+    else{o.cl='medio';o.est='No fichó';}
+    return o;
+  }
+  function deUno(base,t,ps){
+    var tr=t&&!LIBRE.test(t)?tramos(t):[];
+    if(!tr.length){
+      if(ps.length){
+        var g={am:[],pm:[]};
+        ps.forEach(function(p){g[turnoDe(minu(hm(p.en||p.sa)))].push(p);});
+        return ['am','pm'].filter(function(k){return g[k].length;}).map(function(k){return tarjeta(base,k,t||'Sin horario',g[k]);});
+      }
+      return [{id:base.id,n:base.n,l:base.l,turno:'',cl:'',det:'',lin:[],est:t===null?'Sin horario':(LIBRE.test(t)?t.split(':')[0]:'Sin turno')}];
+    }
+    /* cada fichada va al tramo más cercano */
+    ps.forEach(function(p){
+      var best=null,dist=1e9;
+      tr.forEach(function(x){var m=minu(hm(p.en||p.sa)), ref=p.en?x.s:(x.e===null?x.s:x.e%1440), d=Math.abs(m-ref); d=Math.min(d,1440-d); if(d<dist){dist=d;best=x;}});
+      best.p.push(p);
+    });
+    /* cortado fichado de corrido: la misma fichada cubre los dos tramos */
+    for(var i=1;i<tr.length;i++){ if(tr[i].p.length) continue;
+      var c=tr[i-1].p.filter(function(p){return p.en&&p.sa&&p.en.ts&&(p.sa.ts-p.en.ts)/6e4+minu(hm(p.en))>=tr[i].s+60;}); if(c.length) tr[i].p=c; }
+    return tr.map(function(x){return tarjeta(base,turnoDe(x.s),x.txt,x.p);});
   }
   function personas(){
     var F=fichadas(fecha), di=(deIso(fecha).getDay()+6)%7, vistos={}, out=[];
     var emps=(window.__ciclo&&__ciclo.emps&&__ciclo.emps())||[];
     emps.forEach(function(e){
-      var i=e.local, r=F[e.id]; vistos[e.id]=1;
-      if(r&&LK.indexOf(r.l)>=0) i=LK.indexOf(r.l);
+      var i=e.local, ps=F[e.id]||[]; vistos[e.id]=1;
+      if(ps.length&&LK.indexOf(ps[0].l)>=0) i=LK.indexOf(ps[0].l);
       if(!puedeLoc(i)||!puedeArea(i,e.puesto)) return;
       var filas=filasHor(LK[e.local],fecha), t=null;
       if(filas&&filas.some(function(x){return String((x.d||[])[di]||'').trim();})){
         var fila=filas.filter(function(x){return nrm(x.c)===nrm(e.nombre);})[0];
         t=String(fila&&(fila.d||[])[di]||'').trim().toUpperCase();
       }
-      var o={id:e.id,n:e.nombre,l:i,cl:'',est:'',det:t||''};
-      if(r){o.cl='si';o.est='✓ Se presentó';o.det=(r.h?'Entrada '+r.h:'Sin hora de entrada');}
-      else if(t===null){o.est='Sin horario';}
-      else if(LIBRE.test(t)){o.est=t.split(':')[0];o.det='';}
-      else if(t){o.cl='no';o.est='✕ No se presentó';}
-      else{o.est='Sin turno';}
-      out.push(o);
+      out=out.concat(deUno({id:e.id,n:e.nombre,l:i},t,ps));
     });
     /* quien fichó ese día pero ya no está en el equipo */
-    Object.keys(F).forEach(function(id){var r=F[id],i=LK.indexOf(r.l); if(vistos[id]||i<0||!puedeLoc(i))return;
-      out.push({id:id,n:r.n||id,l:i,cl:'si',est:'✓ Se presentó',det:r.h?'Entrada '+r.h:''});});
+    Object.keys(F).forEach(function(id){var p=F[id][0],i=LK.indexOf(p.l); if(vistos[id]||i<0||!puedeLoc(i))return;
+      out=out.concat(deUno({id:id,n:p.n||id,l:i},null,F[id]));});
     return out.filter(function(o){return loc==='todos'||String(o.l)===loc;}).sort(function(a,b){return String(a.n).localeCompare(String(b.n),'es');});
+  }
+  function card(o){
+    return '<div class="dias-card '+o.cl+'">'+(window.__foto?window.__foto.av(o.id,84,o.n):'')+'<b>'+esc(o.n)+'</b>'+
+      (loc==='todos'?'<small>'+NM[o.l]+'</small>':'')+(o.det?'<small>Turno '+esc(o.det)+'</small>':'')+
+      o.lin.map(function(x){return '<span class="dias-lin'+(x.ok?' ok':'')+'">'+(x.ok?'✓ ':'✕ ')+esc(x.t)+'</span>';}).join('')+
+      '<span class="dias-est">'+esc(o.est)+'</span></div>';
   }
   function pintar(){
     var max=ayer(); if(!fecha||fecha>max) fecha=max;
     var locs=[0,1,2,3,4,5].filter(puedeLoc); if(loc!=='todos'&&locs.indexOf(+loc)<0) loc='todos';
     var t=deIso(fecha).toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     var h='<div class="doodle-title" style="text-align:center">Días anteriores</div><p class="fecha">'+esc(t.charAt(0).toUpperCase()+t.slice(1))+'</p>'+
+      '<div class="dias-bar">'+[['todos','AM y PM'],['am','AM'],['pm','PM']].map(function(x){return '<button type="button" class="dl-btn alt dias-t" data-tu="'+x[0]+'" aria-pressed="'+(tur===x[0])+'">'+x[1]+'</button>';}).join('')+'</div>'+
       '<div class="dias-bar"><button type="button" class="dl-btn alt mini" data-dd="-1" aria-label="Día anterior">◀</button>'+
       '<input type="date" id="dias-f" value="'+fecha+'" max="'+max+'" aria-label="Fecha">'+
       '<button type="button" class="dl-btn alt mini" data-dd="1" aria-label="Día siguiente"'+(fecha>=max?' disabled':'')+'>▶</button>'+
       '<select id="dias-l" aria-label="Local"><option value="todos">Todos los locales</option>'+locs.map(function(i){return '<option value="'+i+'"'+(loc===String(i)?' selected':'')+'>'+NM[i]+'</option>';}).join('')+'</select>'+
-      '<select id="dias-v" aria-label="Mostrar">'+[['todos','Todos'],['si','Se presentaron'],['no','No se presentaron']].map(function(o){return '<option value="'+o[0]+'"'+(ver===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>';
+      '<select id="dias-v" aria-label="Mostrar">'+[['todos','Todos'],['si','Entrada y salida'],['medio','Fichada incompleta'],['no','No se presentaron']].map(function(o){return '<option value="'+o[0]+'"'+(ver===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>';
     if(estado||!D){v.innerHTML=h+'<p class="dias-res" role="status">'+esc(estado||'Cargando…')+'</p>';return;}
-    var P=personas(), si=P.filter(function(o){return o.cl==='si';}).length, no=P.filter(function(o){return o.cl==='no';}).length;
-    var L=P.filter(function(o){return ver==='todos'||o.cl===ver;});
-    h+='<p class="dias-res" role="status">Se presentaron: '+si+' · No se presentaron: '+no+'</p>';
-    h+=L.length?'<div class="dias-grid">'+L.map(function(o){
-      return '<div class="dias-card '+o.cl+'">'+(window.__foto?window.__foto.av(o.id,84,o.n):'')+'<b>'+esc(o.n)+'</b>'+
-        (loc==='todos'?'<small>'+NM[o.l]+'</small>':'')+(o.det?'<small>'+esc(o.det)+'</small>':'')+'<span class="dias-est">'+esc(o.est)+'</span></div>';
-    }).join('')+'</div>':'<p class="dias-res">No hay colaboradores para mostrar.</p>';
-    v.innerHTML=h;
+    var P=personas(), hay=false;
+    [['am','Turno AM'],['pm','Turno PM'],['','Sin turno ese día']].forEach(function(g){
+      if(tur!=='todos'&&tur!==g[0]) return;
+      var G=P.filter(function(o){return o.turno===g[0];}), L=G.filter(function(o){return ver==='todos'||o.cl===ver;});
+      if(!L.length) return; hay=true;
+      function n(c){return G.filter(function(o){return o.cl===c;}).length;}
+      h+='<h3 class="dias-h">'+g[1]+'</h3>'+(g[0]?'<p class="dias-res">Entrada y salida: '+n('si')+' · Incompleta: '+n('medio')+' · No se presentaron: '+n('no')+'</p>':'')+
+        '<div class="dias-grid">'+L.map(card).join('')+'</div>';
+    });
+    v.innerHTML=h+(hay?'':'<p class="dias-res">No hay colaboradores para mostrar.</p>');
   }
   function cargar(){
     estado=''; pintar();
@@ -3706,7 +3772,7 @@ td.avn .av{margin-right:8px}
   }
   v.addEventListener('change',function(e){var t=e.target;
     if(t.id==='dias-f'){if(t.value)fecha=t.value;}else if(t.id==='dias-l')loc=t.value;else if(t.id==='dias-v')ver=t.value;else return;pintar();});
-  v.addEventListener('click',function(e){var b=e.target.closest('[data-dd]');if(!b)return;fecha=sumar(fecha,+b.getAttribute('data-dd'));pintar();});
+  v.addEventListener('click',function(e){var q=e.target.closest('[data-tu]');if(q){tur=q.getAttribute('data-tu');pintar();return;}var b=e.target.closest('[data-dd]');if(!b)return;fecha=sumar(fecha,+b.getAttribute('data-dd'));pintar();});
   tabs.addEventListener('click',function(e){var b=e.target.closest('.tab');if(!b)return;var on=b.getAttribute('data-tab')==='dias';v.hidden=!on;tb.setAttribute('aria-selected',String(on));
     if(on){['v-asis','v-hor','v-adm','v-inf','v-lleg'].forEach(function(i){var x=document.getElementById(i);if(x)x.hidden=true;});
       [].forEach.call(tabs.querySelectorAll('.tab'),function(x){x.setAttribute('aria-selected',String(x===tb));});cargar();}});

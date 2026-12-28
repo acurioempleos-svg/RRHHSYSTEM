@@ -295,6 +295,9 @@ details.sec>.sec-body{padding:2px 0 14px}
 @media print{body.print-only{-webkit-print-color-adjust:exact;print-color-adjust:exact}body.print-only header,body.print-only .view[hidden]{display:none!important}body.print-only .view>*:not(.print-target){display:none!important}body.print-only #liq-list.print-target,body.print-only #ficha.print-target{display:block!important}}
 .chipbtn{background:none;border:0;padding:0;cursor:pointer;font:inherit}.chipbtn:hover .chip{box-shadow:0 0 0 2px #0D6B5844}.chipbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:99px}
 .llbar{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:10px 0}.llbar .fld{margin:0}
+.uni-zona{cursor:pointer}.uni-zona:hover,.uni-zona:focus-visible{filter:brightness(.92) drop-shadow(0 0 3px #0D6B58);outline:none}
+.uni-fila{display:flex;gap:10px;align-items:center;width:100%;text-align:left;font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:6px;padding:7px 10px;margin-bottom:6px;cursor:pointer}
+.uni-fila:hover{border-color:var(--accent)}.uni-fila>span{flex:1}.uni-fila>span>span{display:block;font-size:13px}.uni-fila i{font-style:normal;font-size:13px;color:var(--accent);white-space:nowrap}
 
 dialog label{line-height:1.3}
 .bars .bfill{display:block}
@@ -2103,15 +2106,19 @@ function uniFigura(dados, kit) {                                     // dados: {
   const zapato = pie === 'zapatos'
     ? '<path d="M62 300h26v18H52q0-14 10-18z"/><path d="M112 300h26q10 4 10 18h-36z"/>'
     : '<path d="M62 278h26v40H52q0-14 10-18z"/><path d="M112 278h26v22q10 4 10 18h-36z"/>';
-  return `<svg viewBox="0 0 200 326" role="img" aria-label="Figura con la indumentaria entregada" style="width:150px;max-width:100%;height:auto;flex:0 0 auto">
+  const toca = k => `class="uni-zona" data-act="uniAbrir" data-prenda="${k}" role="button" tabindex="0" aria-label="Cargar ${esc(kit.nom[k] || UNI_PRENDAS[k])}"`;
+  const titulo = k => `<title>${esc(kit.nom[k] || UNI_PRENDAS[k])}: tocá para cargar</title>`;
+  const borde = dados.delantal ? '#1C2A30' : kit.items.includes('delantal') ? '#C4483D' : '#8C979C';
+  return `<svg viewBox="0 0 200 326" role="group" aria-label="Figura con la indumentaria. Tocá una prenda para cargarla" style="width:180px;max-width:100%;height:auto;flex:0 0 auto">
     <circle cx="100" cy="34" r="25" fill="#F1D3BC" stroke="#B9937A" stroke-width="1.5"/>
     <path d="M91 56h18v16H91z" fill="#F1D3BC"/>
     <path d="M30 138l12 2 8 40-12 3zM170 138l-12 2-8 40 12 3z" fill="#F1D3BC"/>
-    <g ${est('pantalon', '#3A4A52')}><path d="M66 170h68l5 135h-29l-10-98-10 98H61z"/></g>
-    <g ${est('remera')}><path d="M76 66q24 18 48 0l34 14 16 58-24 7-12-36v68H62v-68l-12 36-24-7 16-58z"/></g>
-    ${dados.delantal || kit.items.includes('delantal') ? `<g ${est('delantal', '#7A5232')}><path d="M82 100h36l4 40h16l6 104H56l6-104h16z"/></g>
-    <path d="M82 100q4-26 18-28 14 2 18 28" fill="none" stroke="${dados.delantal ? '#1C2A30' : '#C4483D'}" stroke-width="2"/>` : ''}
-    <g ${est(pie)}>${zapato}</g>
+    <g ${toca('pantalon')} ${est('pantalon', '#3A4A52')}>${titulo('pantalon')}<path d="M66 170h68l5 135h-29l-10-98-10 98H61z"/></g>
+    <g ${toca('remera')} ${est('remera')}>${titulo('remera')}<path d="M76 66q24 18 48 0l34 14 16 58-24 7-12-36v68H62v-68l-12 36-24-7 16-58z"/></g>
+    <g ${toca('delantal')}>${titulo('delantal')}<g ${est('delantal', '#7A5232')}${!dados.delantal && !kit.items.includes('delantal') ? ' style="fill:#F6F8F8;stroke:#8C979C;stroke-width:1.5;stroke-dasharray:5 4"' : ''}><path d="M84 108h32l3 34h14l6 100H61l6-100h14z"/></g>
+    <path d="M84 108q3-30 16-34 13 4 16 34" fill="none" stroke="${borde}" stroke-width="2.5"/>
+    <path d="M81 142h38M88 172h24v22H88z" fill="none" stroke="${borde}" stroke-width="1.5"/></g>
+    <g ${toca(pie)} ${est(pie)}>${titulo(pie)}${zapato}</g>
   </svg>`;
 }
 function uniCard(e) {
@@ -2119,24 +2126,40 @@ function uniCard(e) {
   const dados = {}; list.forEach(u => { if (!dados[u.prenda]) dados[u.prenda] = u; });
   const nom = k => kit.nom[k] || UNI_PRENDAS[k];
   const orden = [...kit.items, ...Object.keys(UNI_PRENDAS).filter(k => !kit.items.includes(k))];
-  const filas = orden.filter(k => kit.items.includes(k) || dados[k]).map(k => { const d = dados[k]; return `<div style="display:flex;gap:8px;margin-bottom:8px"><b style="color:${d ? '#0D6B58' : '#C4483D'}">${d ? '✓' : '✗'}</b><div>${esc(nom(k))}<div class="muted">${d ? [d.talle && 'Talle ' + esc(d.talle), esc(d.color), fdate(d.fecha)].filter(Boolean).join(' · ') : 'Falta entregar'}</div></div></div>`; }).join('');
-  const falta = kit.items.find(k => !dados[k]) || orden[0];
+  const enFila = k => kit.items.includes(k) || k === 'delantal' || dados[k];
+  const filas = orden.filter(enFila).map(k => { const d = dados[k], pide = kit.items.includes(k); return `<button type="button" class="uni-fila" data-act="uniAbrir" data-prenda="${k}"><b style="color:${d ? '#0D6B58' : pide ? '#C4483D' : '#8C979C'}">${d ? '✓' : pide ? '✗' : '○'}</b><span>${esc(nom(k))}<span class="muted">${d ? [d.talle && 'Talle ' + esc(d.talle), esc(d.color), fdate(d.fecha)].filter(Boolean).join(' · ') : pide ? 'Falta entregar' : 'Sin entregar'}</span></span><i>+ Cargar</i></button>`; }).join('');
+  const otras = orden.filter(k => !enFila(k)).map(k => `<button type="button" class="btn sm" data-act="uniAbrir" data-prenda="${k}">+ ${esc(nom(k))}</button>`).join('');
   return `<div class="card" id="uni-card"><h3>Uniforme</h3>
-    ${kit.items.length ? '' : `<p class="muted" style="margin-top:0">${e.puesto ? 'El puesto ' + esc(e.puesto) + ' no tiene un uniforme definido' : 'Sin puesto cargado'}: registrá lo que le entregues.</p>`}
-    <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-bottom:12px">${uniFigura(dados, kit)}<div style="flex:1;min-width:170px">${filas || '<p class="muted" style="margin:0">Todavía no se le entregó nada.</p>'}</div></div>
-    <div class="row">
-      <label class="fld"><span>Prenda</span><select id="u-prenda">${orden.map(k => `<option value="${k}" ${k === falta ? 'selected' : ''}>${esc(nom(k))}</option>`).join('')}</select></label>
-      <label class="fld"><span>Talle</span><input type="text" id="u-talle" list="u-talles" placeholder="M / 42" autocomplete="off"><datalist id="u-talles">${['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46].map(t => `<option value="${t}">`).join('')}</datalist></label>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <label class="fld"><span>Color</span><select id="u-color"><option value="">Sin especificar</option>${Object.keys(UNI_COLORES).map(c => `<option>${c}</option>`).join('')}</select></label>
-      <label class="fld"><span>Cantidad</span><input type="number" id="u-cant" min="1" step="1" value="1"></label>
-      <label class="fld"><span>Fecha</span><input type="date" id="u-fecha" value="${today()}"></label>
-    </div>
-    <div style="margin-top:8px"><button class="btn primary" type="button" data-act="uniAdd">Registrar entrega</button></div>
+    <p class="muted" style="margin-top:0">${kit.items.length ? '' : (e.puesto ? 'El puesto ' + esc(e.puesto) + ' no tiene un uniforme definido. ' : 'Sin puesto cargado. ')}Tocá una prenda en la figura o en la lista para cargar lo que le diste.</p>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:center;margin-bottom:12px">${uniFigura(dados, kit)}<div style="flex:1;min-width:220px">${filas}${otras ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${otras}</div>` : ''}</div></div>
     ${list.length ? `<div class="tablewrap"><table style="margin-top:10px"><tbody>${list.map(u => `<tr><td>${fdate(u.fecha)}</td><td>${u.cantidad} × ${esc(nom(u.prenda))}<div class="muted">${[u.talle && 'Talle ' + esc(u.talle), esc(u.color)].filter(Boolean).join(' · ')}</div></td><td class="num"><button class="btn sm danger" type="button" data-act="uniDel" data-id="${u.id}">Quitar</button></td></tr>`).join('')}</tbody></table></div>` : ''}
   </div>`;
 }
+function uniDialogo(prenda) {
+  const e = empActual(); if (!e) return;
+  const old = $('#dlg-uni'); if (old) old.remove();
+  const kit = uniKit(e.puesto), nom = k => kit.nom[k] || UNI_PRENDAS[k];
+  const ult = (S.uniformes || []).filter(u => u.empleadoId === e.id && u.prenda === prenda).sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.id > a.id ? 1 : -1))[0];
+  const d = document.createElement('dialog'); d.id = 'dlg-uni';
+  d.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:20px 22px;max-width:420px;width:92%;color:var(--ink)';
+  d.innerHTML = `<h3 style="margin:0 0 4px">¿Qué le dimos?</h3>
+    <p class="muted" style="margin:0 0 12px">${esc(e.apellido || '—')}, ${esc(e.nombre || '')}${ult ? ` · última entrega: ${fdate(ult.fecha)}` : ''}</p>
+    <label class="fld"><span>Prenda</span><select id="u-prenda">${Object.keys(UNI_PRENDAS).map(k => `<option value="${k}" ${k === prenda ? 'selected' : ''}>${esc(nom(k))}</option>`).join('')}</select></label>
+    <div class="row" style="margin-top:8px">
+      <label class="fld"><span>Talle</span><input type="text" id="u-talle" list="u-talles" placeholder="M / 42" autocomplete="off" value="${esc((ult && ult.talle) || '')}"><datalist id="u-talles">${['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46].map(t => `<option value="${t}">`).join('')}</datalist></label>
+      <label class="fld"><span>Color</span><select id="u-color"><option value="">Sin especificar</option>${Object.keys(UNI_COLORES).map(c => `<option ${ult && ult.color === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="fld"><span>Cantidad</span><input type="number" id="u-cant" min="1" step="1" value="1"></label>
+      <label class="fld"><span>Fecha</span><input type="date" id="u-fecha" value="${today()}"></label>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="u-cancel">Cancelar</button><button type="button" class="btn primary" data-act="uniAdd">Registrar entrega</button></div>`;
+  document.body.appendChild(d);
+  d.querySelector('#u-cancel').addEventListener('click', () => { d.close(); d.remove(); });
+  d.addEventListener('cancel', () => setTimeout(() => d.remove(), 0));
+  d.showModal();
+}
+document.addEventListener('keydown', ev => { const z = ev.target.closest && ev.target.closest('.uni-zona'); if (z && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); uniDialogo(z.dataset.prenda); } });
 function paintUniLocal() {
   const box = $('#st-uni'); if (!box) return;
   const emps = new Map(S.empleados.map(e => [e.id, e])), t = {}, ks = Object.keys(UNI_PRENDAS), tot = {};
@@ -4240,6 +4263,7 @@ const ACT = {
     $('#l-nrem').innerHTML = nremLiqHtml(inp.nremunExtra, ''); updateLiq();
   },
   tab: b => { UI.detail = null; UI.liqFrom = null; if (b.dataset.tab === 'liq') UI.liq = null; go(b.dataset.tab); },
+  uniAbrir: b => uniDialogo(b.dataset.prenda),
   uniAdd: () => {
     const e = empActual(); if (!e) return;
     const prenda = $('#u-prenda').value, talle = $('#u-talle').value.trim().toUpperCase(), color = $('#u-color').value, cantidad = +$('#u-cant').value, fecha = $('#u-fecha').value;
@@ -4249,6 +4273,7 @@ const ACT = {
     S.uniformes = S.uniformes || [];
     S.uniformes.push({ id: uid(), empleadoId: e.id, local: (e.local || '').trim(), prenda, talle, color, cantidad, fecha });
     log(e.id, `Uniforme entregado: ${cantidad} × ${UNI_PRENDAS[prenda]}${talle ? ' talle ' + talle : ''}${color ? ' ' + color.toLowerCase() : ''}`);
+    $('#dlg-uni').remove();
     save(); keepForm(renderDetail); toast('Entrega registrada');
   },
   uniDel: b => {

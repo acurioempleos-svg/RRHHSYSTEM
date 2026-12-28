@@ -1268,7 +1268,7 @@ document.addEventListener('change', async ev => {
   const t = ev.target; if (!t || t.id !== 'rec-in' || !t.files || !t.files[0]) return;
   const f = t.files[0]; t.value = ''; await recCargarArchivo(f);
 });
-const blank = () => ({ empleados: [], recibos: [], remuneraciones: [], vacaciones: [], licencias: [], sanciones: [], historial: [], comentarios: [], liquidaciones: [], novedades: [], publicaciones: [], empresasPub: [], extras: [], extraPersonas: [], parametros: clone(DEFAULT_P), ordenPuestos: [], ordenLocales: [], ordenColsEmp: [], bancosExtra: [], reporteSemanal: null, lastExport: null });
+const blank = () => ({ empleados: [], recibos: [], remuneraciones: [], vacaciones: [], licencias: [], sanciones: [], historial: [], comentarios: [], liquidaciones: [], novedades: [], publicaciones: [], empresasPub: [], extras: [], extraPersonas: [], uniformes: [], parametros: clone(DEFAULT_P), ordenPuestos: [], ordenLocales: [], ordenColsEmp: [], bancosExtra: [], reporteSemanal: null, lastExport: null });
 function normalize(d) {
   const b = Object.assign(blank(), d);
   const colsEmp = Object.assign({}, DEFAULT_P.colsEmp, (b.parametros && b.parametros.colsEmp) || {});
@@ -2079,6 +2079,77 @@ function crecFit() {
   f.style.height = Math.max(420, innerHeight - top - pad - 4) + 'px';
 }
 window.addEventListener('resize', crecFit);
+/* ================= Uniformes (indumentaria entregada) ================= */
+const UNI_PRENDAS = { remera: 'Remera', delantal: 'Delantal', pantalon: 'Pantalón', zapatos: 'Zapatos', botas: 'Botas', borcegos: 'Borcegos' };
+const UNI_CALZADO = ['zapatos', 'botas', 'borcegos'];
+const UNI_COLORES = { Negro: '#23282B', Azul: '#2457A6', Blanco: '#FFFFFF', Gris: '#8C979C', Beige: '#D9C7A3', 'Marrón': '#7A5232', Rojo: '#B8322A', Verde: '#0D6B58' };
+/* Qué le corresponde a cada puesto. Para sumar o cambiar puestos, tocá solo esta lista. */
+function uniKit(puesto) {
+  const p = String(puesto || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (['camarero', 'camarero jr', 'cocina', 'chef', 'sous chef'].includes(p)) return { items: ['remera', 'delantal'], nom: { delantal: 'Delantal de servicio' } };
+  if (p === 'bacha') return { items: ['remera', 'delantal', 'botas'], nom: { delantal: 'Delantal de bacha' } };
+  if (p === 'almacen') return { items: ['remera', 'pantalon', 'borcegos'], nom: { remera: 'Remera negra / azul', borcegos: 'Borcegos de trabajo' } };
+  if (p === 'mantenimiento') return { items: ['remera', 'pantalon', 'borcegos'], nom: {} };
+  return { items: [], nom: {} };
+}
+function uniFigura(dados, kit) {                                     // dados: { prenda: entrega más reciente }
+  const est = (k, base = '#23282B') => {
+    const d = dados[k];
+    if (d) return `fill="${UNI_COLORES[d.color] || base}" stroke="#1C2A30" stroke-width="2"`;
+    if (kit.items.includes(k)) return 'fill="#FFFFFF" stroke="#C4483D" stroke-width="2" stroke-dasharray="5 4"';
+    return 'fill="#E9EDEE" stroke="#C3CDD0" stroke-width="1.5"';
+  };
+  const pie = UNI_CALZADO.find(k => dados[k]) || UNI_CALZADO.find(k => kit.items.includes(k)) || 'zapatos';
+  const zapato = pie === 'zapatos'
+    ? '<path d="M62 300h26v18H52q0-14 10-18z"/><path d="M112 300h26q10 4 10 18h-36z"/>'
+    : '<path d="M62 278h26v40H52q0-14 10-18z"/><path d="M112 278h26v22q10 4 10 18h-36z"/>';
+  return `<svg viewBox="0 0 200 326" role="img" aria-label="Figura con la indumentaria entregada" style="width:150px;max-width:100%;height:auto;flex:0 0 auto">
+    <circle cx="100" cy="34" r="25" fill="#F1D3BC" stroke="#B9937A" stroke-width="1.5"/>
+    <path d="M91 56h18v16H91z" fill="#F1D3BC"/>
+    <path d="M30 138l12 2 8 40-12 3zM170 138l-12 2-8 40 12 3z" fill="#F1D3BC"/>
+    <g ${est('pantalon', '#3A4A52')}><path d="M66 170h68l5 135h-29l-10-98-10 98H61z"/></g>
+    <g ${est('remera')}><path d="M76 66q24 18 48 0l34 14 16 58-24 7-12-36v68H62v-68l-12 36-24-7 16-58z"/></g>
+    ${dados.delantal || kit.items.includes('delantal') ? `<g ${est('delantal', '#7A5232')}><path d="M82 100h36l4 40h16l6 104H56l6-104h16z"/></g>
+    <path d="M82 100q4-26 18-28 14 2 18 28" fill="none" stroke="${dados.delantal ? '#1C2A30' : '#C4483D'}" stroke-width="2"/>` : ''}
+    <g ${est(pie)}>${zapato}</g>
+  </svg>`;
+}
+function uniCard(e) {
+  const kit = uniKit(e.puesto), list = (S.uniformes || []).filter(u => u.empleadoId === e.id).sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.id > a.id ? 1 : -1));
+  const dados = {}; list.forEach(u => { if (!dados[u.prenda]) dados[u.prenda] = u; });
+  const nom = k => kit.nom[k] || UNI_PRENDAS[k];
+  const orden = [...kit.items, ...Object.keys(UNI_PRENDAS).filter(k => !kit.items.includes(k))];
+  const filas = orden.filter(k => kit.items.includes(k) || dados[k]).map(k => { const d = dados[k]; return `<div style="display:flex;gap:8px;margin-bottom:8px"><b style="color:${d ? '#0D6B58' : '#C4483D'}">${d ? '✓' : '✗'}</b><div>${esc(nom(k))}<div class="muted">${d ? [d.talle && 'Talle ' + esc(d.talle), esc(d.color), fdate(d.fecha)].filter(Boolean).join(' · ') : 'Falta entregar'}</div></div></div>`; }).join('');
+  const falta = kit.items.find(k => !dados[k]) || orden[0];
+  return `<div class="card" id="uni-card"><h3>Uniforme</h3>
+    ${kit.items.length ? '' : `<p class="muted" style="margin-top:0">${e.puesto ? 'El puesto ' + esc(e.puesto) + ' no tiene un uniforme definido' : 'Sin puesto cargado'}: registrá lo que le entregues.</p>`}
+    <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-bottom:12px">${uniFigura(dados, kit)}<div style="flex:1;min-width:170px">${filas || '<p class="muted" style="margin:0">Todavía no se le entregó nada.</p>'}</div></div>
+    <div class="row">
+      <label class="fld"><span>Prenda</span><select id="u-prenda">${orden.map(k => `<option value="${k}" ${k === falta ? 'selected' : ''}>${esc(nom(k))}</option>`).join('')}</select></label>
+      <label class="fld"><span>Talle</span><input type="text" id="u-talle" list="u-talles" placeholder="M / 42" autocomplete="off"><datalist id="u-talles">${['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46].map(t => `<option value="${t}">`).join('')}</datalist></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="fld"><span>Color</span><select id="u-color"><option value="">Sin especificar</option>${Object.keys(UNI_COLORES).map(c => `<option>${c}</option>`).join('')}</select></label>
+      <label class="fld"><span>Cantidad</span><input type="number" id="u-cant" min="1" step="1" value="1"></label>
+      <label class="fld"><span>Fecha</span><input type="date" id="u-fecha" value="${today()}"></label>
+    </div>
+    <div style="margin-top:8px"><button class="btn primary" type="button" data-act="uniAdd">Registrar entrega</button></div>
+    ${list.length ? `<div class="tablewrap"><table style="margin-top:10px"><tbody>${list.map(u => `<tr><td>${fdate(u.fecha)}</td><td>${u.cantidad} × ${esc(nom(u.prenda))}<div class="muted">${[u.talle && 'Talle ' + esc(u.talle), esc(u.color)].filter(Boolean).join(' · ')}</div></td><td class="num"><button class="btn sm danger" type="button" data-act="uniDel" data-id="${u.id}">Quitar</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+  </div>`;
+}
+function paintUniLocal() {
+  const box = $('#st-uni'); if (!box) return;
+  const emps = new Map(S.empleados.map(e => [e.id, e])), t = {}, ks = Object.keys(UNI_PRENDAS), tot = {};
+  (S.uniformes || []).forEach(u => {
+    const l = u.local || ((emps.get(u.empleadoId) || {}).local || '').trim() || 'Sin local', n = +u.cantidad || 0;
+    t[l] = t[l] || {}; t[l][u.prenda] = (t[l][u.prenda] || 0) + n; tot[u.prenda] = (tot[u.prenda] || 0) + n;
+  });
+  const orden = ordenLocales(), pos = l => { const i = orden.indexOf(l); return i < 0 ? 999 : i; };
+  const suma = o => ks.reduce((a, k) => a + (o[k] || 0), 0);
+  const fila = (l, o) => `<tr><td>${l}</td>${ks.map(k => `<td class="num">${o[k] || '—'}</td>`).join('')}<td class="num"><b>${suma(o)}</b></td></tr>`;
+  const locs = Object.keys(t).sort((a, b) => pos(a) - pos(b));
+  box.innerHTML = locs.length ? `<div class="tablewrap"><table class="grid"><thead><tr><th>Local</th>${ks.map(k => `<th class="num">${UNI_PRENDAS[k]}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${locs.map(l => fila(esc(l), t[l])).join('')}${fila('<b>Total</b>', tot)}</tbody></table></div>` : '<p class="muted" style="margin:0">Todavía no se registraron entregas.</p>';
+}
 function renderDetail() {
   UI.dirty = false;
   const isNew = UI.detail === 'new';
@@ -2162,6 +2233,7 @@ function renderDetail() {
    </form>
    ${isNew ? '<div class="card muted">Cargá los datos y creá el legajo. Después vas a poder registrar remuneraciones, vacaciones, licencias y el egreso.</div>' : `
    <div class="stack">
+    ${uniCard(e)}
     <div class="card"><h3>Documentos del tablero <button class="btn sm" type="button" data-act="tbRecargar" style="float:right">Actualizar</button></h3><div id="tb-docs" class="muted">Buscando en el tablero…</div></div>
     <div class="card"><h3>Remuneración normal y habitual por mes</h3>
       <p class="muted" style="margin-top:0">Se usa para la mejor remuneración (art. 245) y el SAC.</p>
@@ -2685,6 +2757,7 @@ function renderEst() {
       <label class="fld" style="max-width:280px"><span>Local</span><select id="sol-local"><option value="">Todos los locales</option>${locales.map(l => `<option value="${esc(l)}" ${UI.solLocal === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       <div id="st-sol"></div>
     </div>
+    <div class="card"><h2>Uniformes entregados por local</h2><p class="muted" style="margin-top:0">Cantidad de prendas registradas en los legajos.</p><div id="st-uni"></div></div>
     <div class="card"><h2>Antigüedad promedio</h2><div id="st-antig"></div></div>
     <div class="card"><h2>Motivos de egreso</h2><div id="st-motivos"></div></div>
     <div class="card"><h2>Costo de liquidaciones por local</h2><p class="muted" style="margin-top:0">Suma de liquidaciones aprobadas, pagadas o cerradas.</p><div id="st-costo"></div></div>
@@ -2696,7 +2769,7 @@ function renderEst() {
     </div>
   </div>`;
   plegarEst();
-  paintEst(); paintCostoNomina(); paintPeriodo(); paintRotacion(); paintAntig(); paintMotivos(); paintCosto(); paintAltasNS(); paintSolicitudes(); paintHist();
+  paintEst(); paintCostoNomina(); paintPeriodo(); paintRotacion(); paintAntig(); paintMotivos(); paintCosto(); paintAltasNS(); paintSolicitudes(); paintHist(); paintUniLocal();
 }
 function paintSolicitudes() {
   const l = UI.solLocal || '', loc = e => (e.local || '').trim();
@@ -4167,6 +4240,23 @@ const ACT = {
     $('#l-nrem').innerHTML = nremLiqHtml(inp.nremunExtra, ''); updateLiq();
   },
   tab: b => { UI.detail = null; UI.liqFrom = null; if (b.dataset.tab === 'liq') UI.liq = null; go(b.dataset.tab); },
+  uniAdd: () => {
+    const e = empActual(); if (!e) return;
+    const prenda = $('#u-prenda').value, talle = $('#u-talle').value.trim().toUpperCase(), color = $('#u-color').value, cantidad = +$('#u-cant').value, fecha = $('#u-fecha').value;
+    if (prenda !== 'delantal' && !talle) { toast('Cargá el talle.'); return; }
+    if (!(Number.isInteger(cantidad) && cantidad > 0)) { toast('La cantidad tiene que ser un número entero mayor a cero.'); return; }
+    if (!fecha) { toast('Falta la fecha.'); return; }
+    S.uniformes = S.uniformes || [];
+    S.uniformes.push({ id: uid(), empleadoId: e.id, local: (e.local || '').trim(), prenda, talle, color, cantidad, fecha });
+    log(e.id, `Uniforme entregado: ${cantidad} × ${UNI_PRENDAS[prenda]}${talle ? ' talle ' + talle : ''}${color ? ' ' + color.toLowerCase() : ''}`);
+    save(); keepForm(renderDetail); toast('Entrega registrada');
+  },
+  uniDel: b => {
+    const u = (S.uniformes || []).find(x => x.id === b.dataset.id); if (!u) return;
+    if (!confirm(`¿Quitar la entrega de ${UNI_PRENDAS[u.prenda]} del ${fdate(u.fecha)}?`)) return;
+    S.uniformes = S.uniformes.filter(x => x.id !== u.id); log(u.empleadoId, `Se quitó la entrega de ${UNI_PRENDAS[u.prenda]} del ${fdate(u.fecha)}`);
+    save(); keepForm(renderDetail); toast('Entrega quitada');
+  },
   gastoSec: b => { UI.gsec = b.dataset.sec; renderPub(); },
   extStar: b => { const v = +b.dataset.v; $('#xg-est').value = v; $('#xg-stars').innerHTML = extEstrellasBtns(v); },
   extSave: () => {
@@ -4373,7 +4463,7 @@ const ACT = {
   },
   delEmp: () => {
     const e = empActual(); if (!e || !confirm(`¿Eliminar el legajo de ${e.apellido}, ${e.nombre}? No se puede deshacer.`)) return;
-    ['remuneraciones', 'vacaciones', 'licencias', 'sanciones', 'historial', 'comentarios', 'novedades'].forEach(k => S[k] = (S[k] || []).filter(x => x.empleadoId !== e.id));
+    ['remuneraciones', 'vacaciones', 'licencias', 'sanciones', 'historial', 'comentarios', 'novedades', 'uniformes'].forEach(k => S[k] = (S[k] || []).filter(x => x.empleadoId !== e.id));
     (S.recibos || []).filter(r => r.empleadoId === e.id).forEach(r => { recBorrarNube(r.id); fotoIdb('del', 'rec_' + r.id); }); S.recibos = (S.recibos || []).filter(r => r.empleadoId !== e.id);
     S.empleados = S.empleados.filter(x => x.id !== e.id); if (e.fotoV) { fotoBorrarNube(e.id); fotoIdb('del', e.id); fotoMem.delete(e.id); } save(); UI.detail = null; renderEmp(); toast('Legajo eliminado');
   },
